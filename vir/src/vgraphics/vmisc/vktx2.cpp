@@ -19,6 +19,31 @@
 
 #include "thirdparty/zstd/zstd.h"
 
+// BC1-BC7 block decoding. The implementation is compiled here, with private
+// (static) functions, so it cannot clash with another copy of bcdec in the
+// program. BCDEC_BC4BC5_PRECISE: decode BC4/BC5 exactly, signed variants too
+#define BCDEC_STATIC
+#define BCDEC_IMPLEMENTATION
+#define BCDEC_BC4BC5_PRECISE
+#if defined(__GNUC__) // gcc and clang: no warnings from third-party C code
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wold-style-cast"
+#pragma GCC diagnostic ignored "-Wcast-qual"
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wshadow"
+#pragma GCC diagnostic ignored "-Wcast-align"
+#pragma GCC diagnostic ignored "-Wpedantic"
+#pragma GCC diagnostic ignored "-Wunused-function"
+#if !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+#endif
+#include "thirdparty/bcdec/bcdec.h"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 namespace vir
 {
 
@@ -316,6 +341,191 @@ bool zstdDecompress
         return false;
     }
     return true;
+}
+
+//----------------------------------------------------------------------------//
+// Block-compressed formats (BC1-BC7), decoded to uncompressed texels on read
+
+enum class BlockCodec
+{
+    BC1, BC1Opaque, BC2, BC3, BC4, BC4Signed, BC5, BC5Signed,
+    BC6H, BC6HSigned, BC7
+};
+
+struct BlockFormat
+{
+    uint32_t     blockBytes;    // Bytes per 4x4 block
+    BlockCodec   codec;
+    ktx2::Format decodedFormat; // What read() returns these files as
+};
+
+// The block-compressed format with the given vkFormat, or nullptr. sRGB
+// variants decode to their encoded bytes, as vir loads .png files
+const BlockFormat* blockFormat(uint32_t vkFormat)
+{
+    using KF = ktx2::Format;
+    using C = BlockCodec;
+    static const BlockFormat formats[] =
+    {
+        { 8, C::BC1Opaque,  KF::RGBA8_UNORM},   // 131 BC1_RGB_UNORM
+        { 8, C::BC1Opaque,  KF::RGBA8_UNORM},   // 132 BC1_RGB_SRGB
+        { 8, C::BC1,        KF::RGBA8_UNORM},   // 133 BC1_RGBA_UNORM
+        { 8, C::BC1,        KF::RGBA8_UNORM},   // 134 BC1_RGBA_SRGB
+        {16, C::BC2,        KF::RGBA8_UNORM},   // 135 BC2_UNORM
+        {16, C::BC2,        KF::RGBA8_UNORM},   // 136 BC2_SRGB
+        {16, C::BC3,        KF::RGBA8_UNORM},   // 137 BC3_UNORM
+        {16, C::BC3,        KF::RGBA8_UNORM},   // 138 BC3_SRGB
+        { 8, C::BC4,        KF::R8_UNORM},      // 139 BC4_UNORM
+        { 8, C::BC4Signed,  KF::R32_SFLOAT},    // 140 BC4_SNORM
+        {16, C::BC5,        KF::RG8_UNORM},     // 141 BC5_UNORM
+        {16, C::BC5Signed,  KF::RG32_SFLOAT},   // 142 BC5_SNORM
+        {16, C::BC6H,       KF::RGBA32_SFLOAT}, // 143 BC6H_UFLOAT
+        {16, C::BC6HSigned, KF::RGBA32_SFLOAT}, // 144 BC6H_SFLOAT
+        {16, C::BC7,        KF::RGBA8_UNORM},   // 145 BC7_UNORM
+        {16, C::BC7,        KF::RGBA8_UNORM}    // 146 BC7_SRGB
+    };
+    if (vkFormat < 131 || vkFormat > 146)
+        return nullptr;
+    return &formats[vkFormat - 131];
+}
+
+// Error message for a vkFormat read() cannot handle
+std::string unsupportedFormat(uint32_t vkFormat)
+{
+    std::string kind;
+    if (vkFormat == 0)
+        kind = " (none given: Basis Universal or other data that must be "
+            "transcoded)";
+    else if (vkFormat >= 147 && vkFormat <= 156)
+        kind = " (ETC2/EAC block compression)";
+    else if
+    (
+        (vkFormat >= 157 && vkFormat <= 184) ||
+        (vkFormat >= 1000066000 && vkFormat <= 1000066013)
+    )
+        kind = " (ASTC block compression)";
+    else if (vkFormat >= 1000054000 && vkFormat <= 1000054007)
+        kind = " (PVRTC block compression)";
+    return "unsupported vkFormat " + std::to_string(vkFormat) + kind +
+        "; supported: uncompressed R/RG/RGBA 8/32/64-bit, and BC1-BC7";
+}
+
+// Bytes a block-compressed mip level takes in the file; 0 on overflow
+uint64_t blockLevelSize
+(
+    const ktx2::Texture& t, uint32_t level, uint32_t blockBytes
+)
+{
+    uint64_t s = blockBytes;
+    if
+    (
+        !mulChecked(s, (uint64_t(t.levelWidth(level)) + 3)/4, s) ||
+        !mulChecked(s, (uint64_t(t.levelHeight(level)) + 3)/4, s) ||
+        !mulChecked(s, t.levelDepth(level), s) ||
+        !mulChecked(s, t.layers == 0 ? 1 : t.layers, s) ||
+        !mulChecked(s, t.faces, s)
+    )
+        return 0;
+    return s;
+}
+
+// Decode one block into 'tile': 4 rows of 4 texels, tightly packed, in the
+// decoded format. Pitches are in bytes for 8-bit output, in floats otherwise
+void decodeBlock(BlockCodec codec, const uint8_t* block, uint8_t* tile)
+{
+    switch (codec)
+    {
+        case BlockCodec::BC1 :
+            bcdec_bc1(block, tile, 16);
+            break;
+        case BlockCodec::BC1Opaque :
+            // BC1 without alpha: the "transparent black" color is opaque
+            bcdec_bc1(block, tile, 16);
+            for (int i = 3; i < 64; i += 4)
+                tile[i] = 255;
+            break;
+        case BlockCodec::BC2 :
+            bcdec_bc2(block, tile, 16);
+            break;
+        case BlockCodec::BC3 :
+            bcdec_bc3(block, tile, 16);
+            break;
+        case BlockCodec::BC4 :
+            bcdec_bc4(block, tile, 4, 0);
+            break;
+        case BlockCodec::BC4Signed :
+            bcdec_bc4_float(block, tile, 4, 1);
+            break;
+        case BlockCodec::BC5 :
+            bcdec_bc5(block, tile, 8, 0);
+            break;
+        case BlockCodec::BC5Signed :
+            bcdec_bc5_float(block, tile, 8, 1);
+            break;
+        case BlockCodec::BC6H :
+        case BlockCodec::BC6HSigned :
+        {
+            // RGB from bcdec, alpha 1 added
+            float rgb[16*3];
+            bcdec_bc6h_float
+            (
+                block, rgb, 12, codec == BlockCodec::BC6HSigned ? 1 : 0
+            );
+            float rgba[16*4];
+            for (int i = 0; i < 16; ++i)
+            {
+                rgba[4*i] = rgb[3*i];
+                rgba[4*i + 1] = rgb[3*i + 1];
+                rgba[4*i + 2] = rgb[3*i + 2];
+                rgba[4*i + 3] = 1.0f;
+            }
+            std::memcpy(tile, rgba, sizeof(rgba));
+            break;
+        }
+        case BlockCodec::BC7 :
+            bcdec_bc7(block, tile, 16);
+            break;
+    }
+}
+
+// Decode a block-compressed mip level of 'images' images (depth slices,
+// faces, layers) of width x height texels each
+void decodeBlocks
+(
+    const BlockFormat& format,
+    const std::vector<uint8_t>& in,
+    uint32_t width,
+    uint32_t height,
+    uint64_t images,
+    std::vector<uint8_t>& out
+)
+{
+    const size_t texel = ktx2::texelSize(format.decodedFormat);
+    const size_t rowBytes = width*texel;
+    const size_t imageBytes = rowBytes*height;
+    const uint32_t blocksX = (width + 3)/4, blocksY = (height + 3)/4;
+    out.resize(size_t(images)*imageBytes);
+    float tileStorage[64]; // 4x4 texels of up to 16 bytes, float-aligned
+    uint8_t* tile = reinterpret_cast<uint8_t*>(tileStorage);
+    const uint8_t* block = in.data();
+    for (uint64_t image = 0; image < images; ++image)
+        for (uint32_t by = 0; by < blocksY; ++by)
+            for (uint32_t bx = 0; bx < blocksX; ++bx)
+            {
+                decodeBlock(format.codec, block, tile);
+                block += format.blockBytes;
+                // Copy the part inside the image (edge blocks overhang)
+                const uint32_t x0 = 4*bx, y0 = 4*by;
+                const size_t columns = std::min(4u, width - x0);
+                const uint32_t rows = std::min(4u, height - y0);
+                uint8_t* dst = out.data() + image*imageBytes +
+                    y0*rowBytes + x0*texel;
+                for (uint32_t r = 0; r < rows; ++r)
+                    std::memcpy
+                    (
+                        dst + r*rowBytes, tile + r*4*texel, columns*texel
+                    );
+            }
 }
 
 ktx2::Texture makeTexture
@@ -993,15 +1203,14 @@ bool read
     const uint32_t kvdLength  = get32(p + 60);
 
     Texture t;
-    t.format = Format(vkFormat);
+    // Block-compressed data is decoded below: t gets the decoded format
+    const BlockFormat* block = blockFormat(vkFormat);
+    t.format = block != nullptr ? block->decodedFormat : Format(vkFormat);
     const FormatInfo fi = formatInfo(t.format);
     if (!fi.valid())
-        return failKtx2
-        (
-            error, "unsupported vkFormat " + std::to_string(vkFormat) +
-            " (only uncompressed R/RG/RGBA 8/32/64-bit formats are supported)"
-        );
-    if (typeSize != fi.bytesPerChannel)
+        return failKtx2(error, unsupportedFormat(vkFormat));
+    // KTX2 sets typeSize to 1 for block-compressed formats
+    if (typeSize != (block != nullptr ? 1 : fi.bytesPerChannel))
         return failKtx2(error, "typeSize does not match vkFormat");
     if (width == 0)
         return failKtx2(error, "pixelWidth is 0");
@@ -1071,42 +1280,62 @@ bool read
 
         // Mip levels
         t.levels.resize(numLevels);
+        std::vector<uint8_t> blocks; // Block-compressed level, before decoding
         for (uint32_t i = 0; i < numLevels; ++i)
         {
             const uint8_t* entry = p + kHeaderSize + kLevelIndexEntrySize*i;
             const uint64_t offset = get64(entry);
             const uint64_t length = get64(entry + 8);
             const uint64_t uncompressed = get64(entry + 16);
-            const uint64_t expected = t.levelSize(i);
+            const uint64_t decodedSize = t.levelSize(i);
+            // Bytes of texel data the level holds once zstd is undone
+            const uint64_t expected = block != nullptr ?
+                blockLevelSize(t, i, block->blockBytes) : decodedSize;
             const std::string tag = "level " + std::to_string(i) + ": ";
-            if (expected == 0 || expected > SIZE_MAX)
+            if
+            (
+                expected == 0 || expected > SIZE_MAX ||
+                decodedSize == 0 || decodedSize > SIZE_MAX
+            )
                 return failKtx2(error, tag + "size too large");
             if (uncompressed != expected)
                 return failKtx2(error, tag + "unexpected uncompressedByteLength");
             if (offset > size || length > size - offset)
                 return failKtx2(error, tag + "data out of bounds");
             const uint8_t* src = p + offset;
+            // Block-compressed data goes to blocks first, and is decoded below
+            std::vector<uint8_t>& dst = block != nullptr ? blocks : t.levels[i];
             if (scheme == Supercompression::None)
             {
                 if (length != expected)
                     return failKtx2(error, tag + "unexpected byteLength");
-                t.levels[i].assign(src, src + length);
+                dst.assign(src, src + length);
             }
             else
             {
                 if (length == 0 || expected/kMaxCompressionRatio > length)
                     return failKtx2(error, tag + "implausible compressed size");
-                t.levels[i].resize(size_t(expected));
+                dst.resize(size_t(expected));
                 if
                 (
                     !zstdDecompress
                     (
-                        src, size_t(length), t.levels[i].data(),
-                        size_t(expected), why
+                        src, size_t(length), dst.data(), size_t(expected), why
                     )
                 )
                     return failKtx2(error, tag + why);
             }
+            if (block != nullptr)
+                decodeBlocks
+                (
+                    *block,
+                    blocks,
+                    t.levelWidth(i),
+                    t.levelHeight(i),
+                    uint64_t(t.levelDepth(i))*(t.layers == 0 ? 1 : t.layers)*
+                        t.faces,
+                    t.levels[i]
+                );
         }
     }
     catch (const std::bad_alloc&)

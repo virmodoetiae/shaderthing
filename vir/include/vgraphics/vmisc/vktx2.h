@@ -5,7 +5,8 @@
 //
 // CONTENTS
 //   vir::ktx2   Generic reader/writer for KTX 2.0 files holding uncompressed,
-//               lossless texel data. Knows nothing about GPUs or vir textures
+//               lossless texel data (also reads BC1-BC7 block-compressed
+//               files). Knows nothing about GPUs or vir textures
 //   vir::       encodeKtx2, decodeKtx2, isKtx2: the bridge between KTX2 file
 //               data and vir's TextureBuffer2D/3D and CubeMapBuffer
 //   Everything else lives in vktx2.cpp and is invisible to includers.
@@ -15,17 +16,21 @@
 //   shapes      1D, 2D, 3D, mip levels, array layers, cube maps (6 faces)
 //   compression Zstandard (KTX2 "supercompression" scheme 2, lossless) or none
 //   Files written here pass Khronos' validator (`ktx validate`) and load in
-//   libktx; files libktx writes in these formats are read here. GPU
-//   block-compressed formats (BC*, ASTC, ETC*) and Basis Universal are not
-//   supported.
+//   libktx; files libktx writes in these formats are read here.
+//   Reading also accepts GPU block-compressed BC1-BC7 files (the formats of
+//   desktop GPUs, a.k.a. DXT/S3TC, RGTC, BPTC), decoded to uncompressed
+//   texels on load. Writing is always uncompressed. ETC2, ASTC and Basis
+//   Universal are not supported.
 //
 // COMPRESSION
 //   Files are written zstd-compressed by default (WriteOptions can turn it
-//   off); compressed and uncompressed files are both read. vktx2.cpp
-//   includes "thirdparty/zstd/zstd.h": add zstd's single-file zstd.c (a C
-//   file) to the build, with zstd.h and zstd_errors.h next to it. Files
-//   compressed with other KTX2 schemes (zlib, BasisLZ) are rejected with an
-//   error.
+//   off); compressed and uncompressed files are both read. Files compressed
+//   with other KTX2 schemes (zlib, BasisLZ) are rejected with an error.
+//
+// THIRD-PARTY CODE (compiled by vktx2.cpp only)
+//   "thirdparty/zstd/zstd.h": add zstd's single-file zstd.c (a C file) to
+//   the build, with zstd.h and zstd_errors.h next to it
+//   "thirdparty/bcdec/bcdec.h": header only, nothing to build
 //
 // TEXEL DATA LAYOUT
 //   Each entry of ktx2::Texture::levels holds one mip level, tightly packed
@@ -191,7 +196,15 @@ bool write
 );
 
 // Decode a KTX 2.0 file from memory into 'texture' (left untouched on
-// failure). Returns false and sets *error (if given) on failure
+// failure). Returns false and sets *error (if given) on failure.
+// Block-compressed files are decoded, and texture.format is then the format
+// they decode to:
+//   BC1, BC2, BC3, BC7     RGBA8_UNORM (BC1 without alpha: alpha 255)
+//   BC4, BC5               R8_UNORM, RG8_UNORM (signed: R32/RG32_SFLOAT,
+//                          values in [-1, 1])
+//   BC6H                   RGBA32_SFLOAT (alpha 1)
+// sRGB variants decode to their stored (sRGB-encoded) bytes, the way vir
+// loads .png files
 bool read
 (
     const void* data,
@@ -296,7 +309,9 @@ bool encodeKtx2
 //
 // requestedFormat:
 // - Undefined: keep the file's own format. 64-bit files, which OpenGL cannot
-//   hold, get the 32-bit format of the same kind (e.g., R64 float -> R_SF_32)
+//   hold, get the 32-bit format of the same kind (e.g., R64 float -> R_SF_32).
+//   Block-compressed files get the format they decode to (see ktx2::read),
+//   e.g. RGBA_UNI_8 for BC7 and RGBA_SF_32 for BC6H
 // - Anything else (RGB formats included): the texels are converted.
 //   Values: 8-bit normalized <-> float maps 0-255 to 0.0-1.0. All other
 //   pairs keep the number itself (float 7.6 -> uint 8, uint 200 -> 8-bit
