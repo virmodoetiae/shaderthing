@@ -1,5 +1,6 @@
 #include "vpch.h"
 #include <cmath>
+#include <memory> // std::unique_ptr
 
 #include "vgraphics/vcore/vopengl/vopenglbuffers.h"
 #include "vgraphics/vmisc/vktx2.h"
@@ -7,6 +8,9 @@
 #include "thirdparty/stb/stb_image.h"
 
 namespace vir
+{
+
+namespace
 {
 
 // Helpers -------------------------------------------------------------------//
@@ -27,6 +31,134 @@ auto readFileData = []
     file.seekg(0, std::ios::beg);
     return bool(file.read(reinterpret_cast<char*>(data.data()), size));
 };
+
+// Decodes image file data (.png, .jpg, .bmp, .tga, .gif, .hdr, ...) with
+// stb_image into tightly packed texels of internalFormat. If internalFormat is
+// Undefined, it is set to the file's own format: 8-bit with the file's
+// channels or, for .hdr files, RGBA_SF_32 (alpha 1; RGBA rather than RGB
+// so that encodeKtx2 can save the texture). Other formats are reached by:
+//   .hdr file, float format     stbi_loadf: linear values, nothing clipped
+//                               (1 channel: average of R, G, B; 2: that and 1)
+//   .hdr file, 8-bit format     stbi_load: stb's 8-bit version of the image
+//                               (gamma 1/2.2, values above 1 clipped)
+//   .hdr file, 32-bit uint      not supported: returns false
+//   other file, float format    8-bit value/255, i.e. what a shader samples
+//                               from the 8-bit normalized format
+//   other file, 32-bit uint     8-bit value as is
+// Rows go from the bottom row of the image up if bottomRowFirst (OpenGL's
+// order for 2D textures, as stbi_set_flip_vertically_on_load(true) gives),
+// and from the top row down otherwise (cube map faces)
+auto readImageData = []
+(
+    const unsigned char* fileData,
+    uint32_t size,
+    bool bottomRowFirst,
+    TextureBuffer::InternalFormat& internalFormat,
+    std::vector<unsigned char>& texels,
+    uint32_t& width,
+    uint32_t& height
+)
+{
+    using InternalFormat = TextureBuffer::InternalFormat;
+    using DataType = TextureBuffer::DataType;
+    if (fileData == nullptr || size == 0 || size > uint32_t(INT32_MAX))
+        return false;
+    const int length = int(size);
+    const bool isHdr = stbi_is_hdr_from_memory(fileData, length) != 0;
+    InternalFormat format = internalFormat;
+    if (format == InternalFormat::Undefined && isHdr)
+        format = InternalFormat::RGBA_SF_32;
+    const DataType dataType =
+        format == InternalFormat::Undefined ?
+        DataType::UnsignedChar :
+        TextureBuffer::internalFormatToDataType.at(format);
+    if (isHdr && dataType == DataType::UnsignedInt)
+        return false;
+    // 0 (format still Undefined): the file's own number of channels
+    const int requestedChannels = int(TextureBuffer::nChannels(format));
+    int w = 0, h = 0, fileChannels = 0;
+    stbi_set_flip_vertically_on_load(bottomRowFirst);
+    if (isHdr && dataType == DataType::Float)
+    {
+        std::unique_ptr<float, void(*)(void*)> data
+        (
+            stbi_loadf_from_memory
+            (
+                fileData,
+                length,
+                &w,
+                &h,
+                &fileChannels,
+                requestedChannels
+            ),
+            stbi_image_free
+        );
+        if (data == nullptr)
+            return false;
+        const size_t nValues = size_t(w)*size_t(h)*size_t(requestedChannels);
+        texels.resize(nValues*sizeof(float));
+        std::memcpy(texels.data(), data.get(), texels.size());
+    }
+    else
+    {
+        std::unique_ptr<unsigned char, void(*)(void*)> data
+        (
+            stbi_load_from_memory
+            (
+                fileData,
+                length,
+                &w,
+                &h,
+                &fileChannels,
+                requestedChannels
+            ),
+            stbi_image_free
+        );
+        if (data == nullptr)
+            return false;
+        const int channels =
+            requestedChannels != 0 ? requestedChannels : fileChannels;
+        if (format == InternalFormat::Undefined)
+            format = TextureBuffer::defaultInternalFormat(uint32_t(channels));
+        const unsigned char* src = data.get();
+        const size_t nValues = size_t(w)*size_t(h)*size_t(channels);
+        switch (dataType)
+        {
+            case DataType::UnsignedChar :
+                texels.assign(src, src + nValues);
+                break;
+            case DataType::Float :
+                texels.resize(nValues*sizeof(float));
+                for (size_t i=0; i<nValues; i++)
+                {
+                    const float value = float(src[i])/255.0f;
+                    std::memcpy(&texels[i*sizeof(float)], &value, sizeof(float));
+                }
+                break;
+            case DataType::UnsignedInt :
+                texels.resize(nValues*sizeof(uint32_t));
+                for (size_t i=0; i<nValues; i++)
+                {
+                    const uint32_t value = src[i];
+                    std::memcpy
+                    (
+                        &texels[i*sizeof(uint32_t)],
+                        &value,
+                        sizeof(uint32_t)
+                    );
+                }
+                break;
+            default :
+                return false;
+        }
+    }
+    internalFormat = format;
+    width = uint32_t(w);
+    height = uint32_t(h);
+    return true;
+};
+
+} // End of unnamed namespace
 
 // Buffer base ---------------------------------------------------------------//
 
@@ -237,43 +369,37 @@ UniquePtr<TextureBuffer2D> TextureBuffer2D::create
                 actualFormat
         );
     }
-    // else if file is .png/.jpg/.jpeg/.bmp, use stbi
-    unsigned char* data = nullptr;
-    UniquePtr<TextureBuffer2D> buffer;
+    // else if file is .png/.jpg/.bmp/.hdr/..., use stbi
     try
     {
-        int width, height, nChannels;
-        stbi_set_flip_vertically_on_load(true);
-        data = stbi_load_from_memory
+        std::vector<unsigned char> texels;
+        uint32_t width = 0, height = 0;
+        if
         (
-            fileData, 
-            size, 
-            &width, 
-            &height, 
-            &nChannels,
-            TextureBuffer2D::nChannels(internalFormat)
-        );
-        if (fileData == nullptr || data == nullptr)
-            throw std::runtime_error
+            !readImageData
             (
-                "TextureBuffer2D::create - Invalid data"
-            );
-        ENFORCE_CHANNEL_FORMAT_CONSISTENCY
-        buffer = TextureBuffer2D::create
+                fileData,
+                size,
+                true, // bottom row first, as OpenGL expects for 2D textures
+                internalFormat,
+                texels,
+                width,
+                height
+            )
+        )
+            return nullUniquePtr<TextureBuffer2D>();
+        return TextureBuffer2D::create
         (
-            data, 
-            width, 
+            texels.data(),
+            width,
             height,
             internalFormat
         );
-        stbi_image_free(data);
     }
-    catch (...)
+    catch (...) // bad_alloc on absurdly large images
     {
-        if (data != nullptr)
-            stbi_image_free(data);
+        return nullUniquePtr<TextureBuffer2D>();
     }
-    return buffer;
 }
 
 UniquePtr<TextureBuffer2D> TextureBuffer2D::create
@@ -763,12 +889,6 @@ UniquePtr<CubeMapBuffer> CubeMapBuffer::create
 {
     if (!GlobalPtr<Window>::valid())
         return nullUniquePtr<CubeMapBuffer>();
-    // Frees an stb_image result when it goes out of scope
-    struct StbiImage
-    {
-        unsigned char* data;
-        ~StbiImage() {stbi_image_free(data);}
-    };
     // Decoded faces, each starting from its top row as OpenGL expects for
     // cube maps. The first face sets the internal format (unless one was
     // requested), and the following faces are converted to it
@@ -776,7 +896,6 @@ UniquePtr<CubeMapBuffer> CubeMapBuffer::create
     uint32_t width0 = 0, height0 = 0;
     try
     {
-        stbi_set_flip_vertically_on_load(false);
         for (int i=0; i<6; i++)
         {
             uint32_t width = 0, height = 0;
@@ -808,45 +927,22 @@ UniquePtr<CubeMapBuffer> CubeMapBuffer::create
                 height = ktx.height;
                 faces[i] = std::move(ktx.levels[0]);
             }
-            else // .png, .jpg, ...
+            else // .png, .jpg, .hdr, ...: stb_image, see readImageData
             {
-                // stb_image only produces 8-bit data
                 if
                 (
-                    fileData[i] == nullptr ||
-                    size[i] > INT32_MAX ||
+                    !readImageData
                     (
-                        internalFormat != InternalFormat::Undefined &&
-                        TextureBuffer::internalFormatToDataType.at
-                        (
-                            internalFormat
-                        ) != TextureBuffer::DataType::UnsignedChar
+                        fileData[i],
+                        size[i],
+                        false, // top row first, as OpenGL expects for faces
+                        internalFormat,
+                        faces[i],
+                        width,
+                        height
                     )
                 )
                     return nullUniquePtr<CubeMapBuffer>();
-                int w = 0, h = 0, nChannels = 0;
-                StbiImage image
-                {
-                    stbi_load_from_memory
-                    (
-                        fileData[i],
-                        int(size[i]),
-                        &w,
-                        &h,
-                        &nChannels,
-                        TextureBuffer::nChannels(internalFormat)
-                    )
-                };
-                if (image.data == nullptr)
-                    return nullUniquePtr<CubeMapBuffer>();
-                ENFORCE_CHANNEL_FORMAT_CONSISTENCY
-                width = uint32_t(w);
-                height = uint32_t(h);
-                faces[i].assign
-                (
-                    image.data,
-                    image.data + size_t(width)*height*nChannels
-                );
             }
             if (i == 0)
             {
