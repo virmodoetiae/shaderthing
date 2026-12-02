@@ -104,6 +104,14 @@ struct FormatInfo
 
 FormatInfo formatInfo(Format format);
 
+// Row order of the texels decodeKtx2 returns
+enum class RowOrder
+{
+    OpenGL,         // Top row first for cube maps, bottom row first otherwise
+    TopRowFirst,
+    BottomRowFirst
+};
+
 // Bytes per texel, 0 for unsupported formats
 uint32_t texelSize(Format format);
 
@@ -299,6 +307,8 @@ bool encodeKtx2
     std::string* error = nullptr
 );
 
+
+
 // Decode KTX2 file data into texel data ready for TextureBuffer2D::create,
 // TextureBuffer3D::create or CubeMapBuffer::create. Returns false on failure,
 // with an explanation in *error if given; 'texture' and 'internalFormat' are
@@ -339,7 +349,8 @@ bool decodeKtx2
     TextureBuffer::InternalFormat requestedFormat,
     ktx2::Texture& texture,
     TextureBuffer::InternalFormat& internalFormat,
-    std::string* error = nullptr
+    std::string* error = nullptr,
+    ktx2::RowOrder rowOrder = ktx2::RowOrder::OpenGL
 );
 
 // True if fileData starts with the 12-byte KTX 2.0 file identifier

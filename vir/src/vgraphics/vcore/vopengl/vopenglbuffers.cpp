@@ -190,7 +190,6 @@ TextureBuffer2D(data, width, height, internalFormat)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, 
         filterModeToGLint_.at(magFilterMode_));
     // Zoom out filter
-    internalFormat_ = internalFormat;
     if 
     (
         isInternalFormatUnsigned() &&
@@ -252,6 +251,7 @@ TextureBuffer2D(data, width, height, internalFormat)
     width_ = width;
     height_ = height;
     nChannels_ = TextureBuffer::nChannels(internalFormat);
+    internalFormat_ = internalFormat;
 }
 
 OpenGLTextureBuffer2D::~OpenGLTextureBuffer2D()
@@ -445,7 +445,7 @@ OpenGLAnimatedTextureBuffer2D::OpenGLAnimatedTextureBuffer2D
     width_ = width;
     height_ = height;
     nChannels_ = TextureBuffer::nChannels(internalFormat);
-    internalFormat = internalFormat;
+    internalFormat_ = internalFormat;
     auto frameSize = width*height*nChannels_;
     if (frames_.size() != nFrames)
     {
@@ -667,6 +667,7 @@ OpenGLCubeMapBuffer::OpenGLCubeMapBuffer
     width_ = width;
     height_ = height;
     nChannels_ = TextureBuffer::nChannels(internalFormat);
+    internalFormat_ = internalFormat;
 }
 
 OpenGLCubeMapBuffer::~OpenGLCubeMapBuffer()
@@ -897,7 +898,6 @@ TextureBuffer3D(data, width, height, depth, internalFormat)
     glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, 
         filterModeToGLint_.at(magFilterMode_));
     // Zoom out filter
-    internalFormat_ = internalFormat;
     if 
     (
         isInternalFormatUnsigned() &&
@@ -964,6 +964,7 @@ TextureBuffer3D(data, width, height, depth, internalFormat)
     height_ = height;
     depth_ = depth;
     nChannels_ = TextureBuffer::nChannels(internalFormat);
+    internalFormat_ = internalFormat;
 }
 
 OpenGLTextureBuffer3D::~OpenGLTextureBuffer3D()
@@ -1699,7 +1700,9 @@ void OpenGLShaderStorageBuffer::memoryBarrier()
     (
         GL_BUFFER_UPDATE_BARRIER_BIT | 
         GL_SHADER_STORAGE_BARRIER_BIT |
-        GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT
+        GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT |
+        GL_TEXTURE_FETCH_BARRIER_BIT |
+        GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
     );
 }
 

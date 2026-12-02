@@ -1449,7 +1449,8 @@ bool decodeKtx2
     TextureBuffer::InternalFormat requestedFormat,
     ktx2::Texture& texture,
     TextureBuffer::InternalFormat& internalFormat,
-    std::string* error
+    std::string* error,
+    ktx2::RowOrder rowOrder
 )
 {
     const std::string where = "decodeKtx2 - ";
@@ -1472,9 +1473,12 @@ bool decodeKtx2
                 where + "expected " + describe(kind) + ", the file holds " +
                 describe(ktx)
             );
-        // To OpenGL row order (top-down only for cube map faces). Flip
-        // before converting, while the data still has the file's layout
-        if (ktx2::isTopDown(ktx) != isCubeMap)
+        // To the requested row order (by default OpenGL's: top-down only for
+        // cube map faces). Flip before converting, while the data still has
+        // the file's layout
+        const bool topDown = rowOrder == ktx2::RowOrder::OpenGL ?
+            isCubeMap : rowOrder == ktx2::RowOrder::TopRowFirst;
+        if (ktx2::isTopDown(ktx) != topDown)
             ktx2::flipY(ktx);
         const IF format = requestedFormat != IF::Undefined ?
             requestedFormat : nearestInternalFormat(ktx.format);

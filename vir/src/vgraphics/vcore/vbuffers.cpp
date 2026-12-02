@@ -1,6 +1,5 @@
 #include "vpch.h"
-#include <cmath>
-#include <memory> // std::unique_ptr
+#include <type_traits>
 
 #include "vgraphics/vcore/vopengl/vopenglbuffers.h"
 #include "vgraphics/vmisc/vktx2.h"
@@ -157,6 +156,230 @@ auto readImageData = []
     height = uint32_t(h);
     return true;
 };
+
+// Reverses the row order of a tightly packed image
+void flipRows
+(
+    std::vector<unsigned char>& texels,
+    uint32_t width,
+    uint32_t height,
+    uint32_t bytesPerTexel
+)
+{
+    const size_t rowBytes = size_t(width)*bytesPerTexel;
+    unsigned char* base = texels.data();
+    for (uint32_t r=0; r<height/2; r++)
+        std::swap_ranges
+        (
+            base + r*rowBytes,
+            base + (r+1)*rowBytes,
+            base + (height-1-r)*rowBytes
+        );
+}
+
+// Cuts the six faces out of a horizontal cross (4:3, faces of width/4),
+// decoded top row first:
+//         +Y
+//     -X  +Z  +X  -Z
+//         -Y
+void sliceHorizontalCross
+(
+    const std::vector<unsigned char>& texels,
+    uint32_t width,
+    uint32_t bytesPerTexel,
+    std::vector<unsigned char> faces[6]
+)
+{
+    const uint32_t n = width/4;
+    static const uint32_t cells[6][2] = // {column, row}, row 0 at the top
+        {{2,1}, {0,1}, {1,0}, {1,2}, {1,1}, {3,1}};
+    const size_t faceRowBytes = size_t(n)*bytesPerTexel;
+    const size_t imageRowBytes = size_t(width)*bytesPerTexel;
+    for (int i=0; i<6; i++)
+    {
+        faces[i].resize(faceRowBytes*n);
+        const unsigned char* src = texels.data() + 
+            size_t(cells[i][1])*n*imageRowBytes + 
+            size_t(cells[i][0])*faceRowBytes;
+        for (uint32_t row=0; row<n; row++)
+            std::memcpy
+            (
+                faces[i].data() + row*faceRowBytes,
+                src + row*imageRowBytes,
+                faceRowBytes
+            );
+    }
+}
+
+// Direction (not normalized) through the centre of texel (x, y) of face 
+// 'face' (0-5: +X, -X, +Y, -Y, +Z, -Z) of an n x n cube map, rows counted
+// from the top of the face, following OpenGL's face orientation rules
+void cubeMapTexelDirection
+(
+    uint32_t face, uint32_t x, uint32_t y, uint32_t n, double d[3]
+)
+{
+    const double s = 2.0*(x + 0.5)/n - 1.0;
+    const double t = 2.0*(y + 0.5)/n - 1.0;
+    switch (face)
+    {
+        case 0 :  d[0] =  1.0; d[1] =   -t; d[2] =   -s; break; // +X
+        case 1 :  d[0] = -1.0; d[1] =   -t; d[2] =    s; break; // -X
+        case 2 :  d[0] =    s; d[1] =  1.0; d[2] =    t; break; // +Y
+        case 3 :  d[0] =    s; d[1] = -1.0; d[2] =   -t; break; // -Y
+        case 4 :  d[0] =    s; d[1] =   -t; d[2] =  1.0; break; // +Z
+        default : d[0] =   -s; d[1] =   -t; d[2] = -1.0; break; // -Z
+    }
+}
+
+// Resamples an equirectangular panorama (2:1), decoded top row first, into
+// six n x n faces. The panorama's horizontal axis is the longitude 
+// atan2(x, z), with +Z at its centre and +X to the right of it, and its 
+// vertical axis the latitude, with +Y at the top: in OpenGL's cube map 
+// convention (and in the preview cross), the faces show the panorama 
+// unmirrored. T is the component type. Components are interpolated 
+// bilinearly (wrapping around horizontally, clamped at the poles), or taken
+// from the nearest texel if !interpolate (integer formats)
+template<typename T>
+void resampleEquirectangular
+(
+    const std::vector<unsigned char>& texels,
+    uint32_t width,
+    uint32_t height,
+    uint32_t channels,
+    bool interpolate,
+    uint32_t n,
+    std::vector<unsigned char> faces[6]
+)
+{
+    const double pi = 3.14159265358979323846;
+    const size_t texelBytes = size_t(channels)*sizeof(T);
+    auto texel = [&](int64_t x, int64_t y)->const unsigned char*
+    {
+        x = ((x % int64_t(width)) + width) % width;          // Wrap around
+        y = std::min(std::max(y, int64_t(0)), int64_t(height)-1); // Clamp
+        return texels.data() + (size_t(y)*width + size_t(x))*texelBytes;
+    };
+    auto load = [](const unsigned char* p, uint32_t c)->double
+    {
+        T v;
+        std::memcpy(&v, p + c*sizeof(T), sizeof(T));
+        return double(v);
+    };
+    auto store = [](double v, unsigned char* p, uint32_t c)
+    {
+        T value;
+        if constexpr (std::is_floating_point_v<T>)
+            value = T(v);
+        else // Round to nearest, within the type's range
+            value = T
+            (
+                std::min(std::max(v, 0.0), double(std::numeric_limits<T>::max()))
+                + 0.5
+            );
+        std::memcpy(p + c*sizeof(T), &value, sizeof(T));
+    };
+    for (uint32_t face=0; face<6; face++)
+    {
+        faces[face].resize(size_t(n)*n*texelBytes);
+        unsigned char* dst = faces[face].data();
+        for (uint32_t y=0; y<n; y++)
+            for (uint32_t x=0; x<n; x++, dst += texelBytes)
+            {
+                double d[3];
+                cubeMapTexelDirection(face, x, y, n, d);
+                const double r = std::sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+                // Position in the panorama, in texels from its top-left corner
+                const double px = (0.5 + std::atan2(d[0], d[2])/(2.0*pi))*width;
+                const double py = (0.5 - std::asin(d[1]/r)/pi)*height;
+                if (!interpolate)
+                {
+                    const unsigned char* p = 
+                        texel(int64_t(std::floor(px)), int64_t(std::floor(py)));
+                    std::memcpy(dst, p, texelBytes);
+                    continue;
+                }
+                // Bilinear, between the four nearest texel centres
+                const double fx = px - 0.5, fy = py - 0.5;
+                const int64_t x0 = int64_t(std::floor(fx));
+                const int64_t y0 = int64_t(std::floor(fy));
+                const double ax = fx - double(x0), ay = fy - double(y0);
+                const unsigned char* p00 = texel(x0,   y0);
+                const unsigned char* p10 = texel(x0+1, y0);
+                const unsigned char* p01 = texel(x0,   y0+1);
+                const unsigned char* p11 = texel(x0+1, y0+1);
+                for (uint32_t c=0; c<channels; c++)
+                    store
+                    (
+                        (1-ay)*((1-ax)*load(p00, c) + ax*load(p10, c)) +
+                           ay *((1-ax)*load(p01, c) + ax*load(p11, c)),
+                        dst,
+                        c
+                    );
+            }
+    }
+}
+
+// The six faces (+X, -X, +Y, -Y, +Z, -Z, each top row first) of a cube map 
+// held in a single image of internal format 'format', decoded top row first.
+// The image's exact aspect ratio tells its layout:
+//   4:3  horizontal cross,         faces of width/4, cut out as they are
+//   2:1  equirectangular panorama, faces of width/4, resampled
+// Any other aspect ratio (or a 2:1 image less than 4 texels wide) returns 
+// false
+bool facesFromImage
+(
+    const std::vector<unsigned char>& texels,
+    uint32_t width,
+    uint32_t height,
+    TextureBuffer::InternalFormat format,
+    std::vector<unsigned char> faces[6],
+    uint32_t& faceSize
+)
+{
+    using DataType = TextureBuffer::DataType;
+    const uint64_t w = width, h = height;
+    faceSize = width/4;
+    if (faceSize == 0)
+        return false;
+    if (3*w == 4*h) // Horizontal cross
+    {
+        sliceHorizontalCross
+        (
+            texels, 
+            width, 
+            TextureBuffer::internalFormatToBytes.at(format), 
+            faces
+        );
+        return true;
+    }
+    if (w != 2*h) // Neither a cross nor a panorama
+        return false;
+    const uint32_t channels = TextureBuffer::nChannels(format);
+    const bool interpolate = !TextureBuffer::internalFormatToIsUnsigned.at(format);
+    switch (TextureBuffer::internalFormatToDataType.at(format))
+    {
+        case DataType::UnsignedChar :
+            resampleEquirectangular<uint8_t>
+            (
+                texels, width, height, channels, interpolate, faceSize, faces
+            );
+            return true;
+        case DataType::UnsignedInt :
+            resampleEquirectangular<uint32_t>
+            (
+                texels, width, height, channels, interpolate, faceSize, faces
+            );
+            return true;
+        case DataType::Float :
+            resampleEquirectangular<float>
+            (
+                texels, width, height, channels, interpolate, faceSize, faces
+            );
+            return true;
+    }
+    return false;
+}
 
 } // End of unnamed namespace
 
@@ -782,7 +1005,8 @@ void AnimatedTextureBuffer2D::advanceTime(float dt)
 
 // CubeMap -------------------------------------------------------------------//
 
-// One KTX2 cube map file, holding all six faces
+// One file holding all six faces: a KTX2 cube map, or an image with a 4:3 cross
+// or a 2:1 panorama
 UniquePtr<CubeMapBuffer> CubeMapBuffer::create
 (
     std::string filepath,
@@ -816,8 +1040,42 @@ UniquePtr<CubeMapBuffer> CubeMapBuffer::create
     InternalFormat internalFormat
 )
 {
-    if (!GlobalPtr<Window>::valid() || !isKtx2(fileData, size))
+    if (!GlobalPtr<Window>::valid())
         return nullUniquePtr<CubeMapBuffer>();
+    if (!isKtx2(fileData, size)) // Cross (4:3) or panorama image (2:1), see 
+                                 // facesFromImage
+    {
+        try
+        {
+            std::vector<unsigned char> texels, faces[6];
+            uint32_t width = 0, height = 0, faceSize = 0;
+            if
+            (
+                !readImageData
+                (
+                    fileData, size, false, internalFormat, texels, width, height
+                ) ||
+                !facesFromImage
+                (
+                    texels, width, height, internalFormat, faces, faceSize
+                )
+            )
+                return nullUniquePtr<CubeMapBuffer>();
+            std::vector<unsigned char>().swap(texels); // Free before upload
+            const unsigned char* faceData[6];
+            for (int i=0; i<6; i++)
+                faceData[i] = faces[i].data();
+            return CubeMapBuffer::create
+            (
+                faceData, faceSize, faceSize, internalFormat
+            );
+        }
+        catch (...) // bad_alloc on absurdly large images
+        {
+            return nullUniquePtr<CubeMapBuffer>();
+        }
+    }
+    // Else it is KTX2
     ktx2::Texture ktx;
     InternalFormat actualFormat = InternalFormat::Undefined;
     std::string error;
@@ -914,14 +1172,15 @@ UniquePtr<CubeMapBuffer> CubeMapBuffer::create
                         internalFormat,
                         ktx,
                         actualFormat,
-                        &error
+                        &error,
+                        // The file holds a 2D texture, which by default comes
+                        // back bottom row first (OpenGL's order for 2D
+                        // textures). As a cube map face it needs the top row
+                        // first instead (OpenGL's order for faces)
+                        ktx2::RowOrder::TopRowFirst
                     )
                 )
                     return nullUniquePtr<CubeMapBuffer>();
-                // decodeKtx2 returns 2D textures bottom row first, as OpenGL
-                // expects for 2D textures: flip back to top row first, so
-                // that the face shows the same picture as a .png would
-                ktx2::flipY(ktx);
                 internalFormat = actualFormat;
                 width = ktx.width;
                 height = ktx.height;
