@@ -658,9 +658,37 @@ OpenGLCubeMapBuffer::OpenGLCubeMapBuffer
         );
     if (resetAlignment)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+    // Swizzling setting, as for 2D textures (R as grey, RG as grey + alpha)
+    const uint32_t nChannels = TextureBuffer::nChannels(internalFormat);
+    if (nChannels == 1)
+    {
+        GLint swizzleMask[] = {GL_RED, GL_RED, GL_RED, GL_ONE};
+        glTexParameteriv
+        (
+            GL_TEXTURE_CUBE_MAP, GL_TEXTURE_SWIZZLE_RGBA, swizzleMask
+        );
+    }
+    else if (nChannels == 2)
+    {
+        GLint swizzleMask[] = {GL_RED, GL_RED, GL_RED, GL_GREEN};
+        glTexParameteriv
+        (
+            GL_TEXTURE_CUBE_MAP, GL_TEXTURE_SWIZZLE_RGBA, swizzleMask
+        );
+    }
+    else if (nChannels == 3)
+    {
+        GLint swizzleMask[] = {GL_RED, GL_GREEN, GL_BLUE, GL_ONE};
+        glTexParameteriv
+        (
+            GL_TEXTURE_CUBE_MAP, GL_TEXTURE_SWIZZLE_RGBA, swizzleMask
+        );
+    }
+
     // Zoom in filter
     magFilterMode_ = FilterMode::Linear;
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, 
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER,
         filterModeToGLint_.at(magFilterMode_));
     // Zoom out filter
     minFilterMode_ = FilterMode::Linear;
