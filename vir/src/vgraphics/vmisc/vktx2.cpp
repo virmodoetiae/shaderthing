@@ -13,6 +13,7 @@
 #include <iterator>
 #include <limits>
 #include <new>
+#include <numeric>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -407,7 +408,7 @@ std::string unsupportedFormat(uint32_t vkFormat)
     else if (vkFormat >= 1000054000 && vkFormat <= 1000054007)
         kind = " (PVRTC block compression)";
     return "unsupported vkFormat " + std::to_string(vkFormat) + kind +
-        "; supported: uncompressed R/RG/RGBA 8/32/64-bit, and BC1-BC7";
+        "; supported: uncompressed R/RG/RGB/RGBA 8/32/64-bit, and BC1-BC7";
 }
 
 // Bytes a block-compressed mip level takes in the file; 0 on overflow
@@ -577,7 +578,11 @@ ktx2::Format toKtx2Format(IF format)
         case IF::R_SF_32 :    return KF::R32_SFLOAT;
         case IF::RG_SF_32 :   return KF::RG32_SFLOAT;
         case IF::RGBA_SF_32 : return KF::RGBA32_SFLOAT;
-        default :             return KF::Undefined; // RGB_*, Undefined
+        case IF::RGB_UNI_8 :  return KF::RGB8_UNORM;
+        case IF::RGB_UI_8 :   return KF::RGB8_UINT;
+        case IF::RGB_UI_32 :  return KF::RGB32_UINT;
+        case IF::RGB_SF_32 :  return KF::RGB32_SFLOAT;
+        default :             return KF::Undefined;
     }
 }
 
@@ -598,6 +603,10 @@ IF fromKtx2Format(ktx2::Format format)
         case KF::R32_SFLOAT :    return IF::R_SF_32;
         case KF::RG32_SFLOAT :   return IF::RG_SF_32;
         case KF::RGBA32_SFLOAT : return IF::RGBA_SF_32;
+        case KF::RGB8_UNORM :    return IF::RGB_UNI_8;
+        case KF::RGB8_UINT :     return IF::RGB_UI_8;
+        case KF::RGB32_UINT :    return IF::RGB_UI_32;
+        case KF::RGB32_SFLOAT :  return IF::RGB_SF_32;
         default :                return IF::Undefined; // 64-bit formats
     }
 }
@@ -615,6 +624,7 @@ IF nearestInternalFormat(ktx2::Format format)
     {
         case 1 :  return isFloat ? IF::R_SF_32 : IF::R_UI_32;
         case 2 :  return isFloat ? IF::RG_SF_32 : IF::RG_UI_32;
+        case 3 :  return isFloat ? IF::RGB_SF_32 : IF::RGB_UI_32;
         case 4 :  return isFloat ? IF::RGBA_SF_32 : IF::RGBA_UI_32;
         default : return IF::Undefined;
     }
@@ -916,6 +926,12 @@ FormatInfo formatInfo(Format format)
         case Format::R64_SFLOAT:    return {1, 8, ComponentType::SFloat};
         case Format::RG64_SFLOAT:   return {2, 8, ComponentType::SFloat};
         case Format::RGBA64_SFLOAT: return {4, 8, ComponentType::SFloat};
+        case Format::RGB8_UNORM:    return {3, 1, ComponentType::UNorm};
+        case Format::RGB8_UINT:     return {3, 1, ComponentType::UInt};
+        case Format::RGB32_UINT:    return {3, 4, ComponentType::UInt};
+        case Format::RGB32_SFLOAT:  return {3, 4, ComponentType::SFloat};
+        case Format::RGB64_UINT:    return {3, 8, ComponentType::UInt};
+        case Format::RGB64_SFLOAT:  return {3, 8, ComponentType::SFloat};
         default:                    return {0, 0, ComponentType::Invalid};
     }
 }
@@ -1101,9 +1117,9 @@ bool write
 
         // Mip levels are stored smallest first. Uncompressed levels are
         // aligned to lcm(texel size, 4); supercompressed ones are not aligned
-        const uint64_t texel = fi.texelSize(); // 1, 2, 4, 8, 16 or 32
+        const uint64_t texel = fi.texelSize(); // 1, 2, 3, 4, 8, 12, 16, 24, 32
         const uint64_t alignment = scheme != Supercompression::None ? 1 :
-            texel % 4 == 0 ? texel : 4;
+            std::lcm(texel, uint64_t(4));
         std::vector<uint64_t> offsets(numLevels), lengths(numLevels);
         uint64_t end = kvdOffset + kvdLength;
         for (uint32_t i = numLevels; i-- > 0;)
@@ -1480,8 +1496,12 @@ bool decodeKtx2
             isCubeMap : rowOrder == ktx2::RowOrder::TopRowFirst;
         if (ktx2::isTopDown(ktx) != topDown)
             ktx2::flipY(ktx);
-        const IF format = requestedFormat != IF::Undefined ?
-            requestedFormat : nearestInternalFormat(ktx.format);
+        // Undefined and AUTO_* requests are resolved from the file's format
+        const IF format = TextureBuffer::resolveFormat
+        (
+            requestedFormat,
+            nearestInternalFormat(ktx.format)
+        );
         if (format != fromKtx2Format(ktx.format))
         {
             const TexelLayout source = layoutOf(ktx.format);
@@ -1492,7 +1512,7 @@ bool decodeKtx2
                 convertTexels(level, source, target, converted);
                 level.swap(converted);
             }
-            ktx.format = toKtx2Format(format); // Undefined for RGB formats
+            ktx.format = toKtx2Format(format);
         }
         texture = std::move(ktx);
         internalFormat = format;

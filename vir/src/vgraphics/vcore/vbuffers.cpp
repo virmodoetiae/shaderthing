@@ -34,8 +34,10 @@ auto readFileData = []
 // Decodes image file data (.png, .jpg, .bmp, .tga, .gif, .hdr, ...) with
 // stb_image into tightly packed texels of internalFormat. If internalFormat is
 // Undefined, it is set to the file's own format: 8-bit with the file's
-// channels or, for .hdr files, RGBA_SF_32 (alpha 1; RGBA rather than RGB
-// so that encodeKtx2 can save the texture). Other formats are reached by:
+// channels or, for .hdr files, RGBA_SF_32 (alpha 1). If it is an AUTO_*
+// format, it is set to the one TextureBuffer::resolveFormat gives for the
+// file's own format, which for .hdr files is float with the file's channels
+// (always RGB in practice). Other formats are reached by:
 //   .hdr file, float format     stbi_loadf: linear values, nothing clipped
 //                               (1 channel: average of R, G, B; 2: that and 1)
 //   .hdr file, 8-bit format     stbi_load: stb's 8-bit version of the image
@@ -67,6 +69,25 @@ auto readImageData = []
     InternalFormat format = internalFormat;
     if (format == InternalFormat::Undefined && isHdr)
         format = InternalFormat::RGBA_SF_32;
+    else if (TextureBuffer::isAuto(format))
+    {
+        // The file's own format, from its header: 8-bit normalized, or float
+        // for .hdr files
+        int w = 0, h = 0, channels = 0;
+        if (!stbi_info_from_memory(fileData, length, &w, &h, &channels))
+            return false;
+        InternalFormat fileFormat =
+            TextureBuffer::defaultInternalFormat(uint32_t(channels));
+        if (isHdr)
+            fileFormat = TextureBuffer::resolveFormat
+            (
+                InternalFormat::AUTO_SF_32,
+                fileFormat
+            );
+        format = TextureBuffer::resolveFormat(format, fileFormat);
+        if (format == InternalFormat::Undefined)
+            return false;
+    }
     const DataType dataType =
         format == InternalFormat::Undefined ?
         DataType::UnsignedChar :
@@ -156,26 +177,6 @@ auto readImageData = []
     height = uint32_t(h);
     return true;
 };
-
-// Reverses the row order of a tightly packed image
-void flipRows
-(
-    std::vector<unsigned char>& texels,
-    uint32_t width,
-    uint32_t height,
-    uint32_t bytesPerTexel
-)
-{
-    const size_t rowBytes = size_t(width)*bytesPerTexel;
-    unsigned char* base = texels.data();
-    for (uint32_t r=0; r<height/2; r++)
-        std::swap_ranges
-        (
-            base + r*rowBytes,
-            base + (r+1)*rowBytes,
-            base + (height-1-r)*rowBytes
-        );
-}
 
 // Cuts the six faces out of a horizontal cross (4:3, faces of width/4),
 // decoded top row first:
@@ -497,7 +498,74 @@ const std::unordered_map<TextureBuffer::InternalFormat, uint32_t>
     {TextureBuffer::InternalFormat::RGBA_SF_32, 16},
 };
 
-const std::unordered_map<TextureBuffer::WrapMode, std::string> 
+TextureBuffer::InternalFormat TextureBuffer::resolveFormat
+(
+    InternalFormat internalFormat,
+    InternalFormat fileFormat
+)
+{
+    if (internalFormat == InternalFormat::Undefined)
+        return fileFormat;
+    if (!isAuto(internalFormat))
+        return internalFormat;
+    uint32_t channels = nChannels(fileFormat);
+    if (channels == 0) // fileFormat is Undefined (or AUTO_*)
+        return InternalFormat::Undefined;
+    // Rows: components (8-bit normalized, 8-bit uint, 32-bit uint, float).
+    // Columns: number of channels - 1
+    static const InternalFormat formats[4][4] =
+    {
+        {
+            InternalFormat::R_UNI_8,  InternalFormat::RG_UNI_8,
+            InternalFormat::RGB_UNI_8, InternalFormat::RGBA_UNI_8
+        },
+        {
+            InternalFormat::R_UI_8,  InternalFormat::RG_UI_8,
+            InternalFormat::RGB_UI_8, InternalFormat::RGBA_UI_8
+        },
+        {
+            InternalFormat::R_UI_32,  InternalFormat::RG_UI_32,
+            InternalFormat::RGB_UI_32, InternalFormat::RGBA_UI_32
+        },
+        {
+            InternalFormat::R_SF_32,  InternalFormat::RG_SF_32,
+            InternalFormat::RGB_SF_32, InternalFormat::RGBA_SF_32
+        }
+    };
+    int components = 0;
+    bool noRgb = true;
+    switch (internalFormat)
+    {
+        case InternalFormat::AUTO_UNI_8 :        noRgb = false; [[fallthrough]];
+        case InternalFormat::AUTO_UNI_8_NO_RGB : components = 0; break;
+        case InternalFormat::AUTO_UI_8 :         noRgb = false; [[fallthrough]];
+        case InternalFormat::AUTO_UI_8_NO_RGB :  components = 1; break;
+        case InternalFormat::AUTO_UI_32 :        noRgb = false; [[fallthrough]];
+        case InternalFormat::AUTO_UI_32_NO_RGB : components = 2; break;
+        case InternalFormat::AUTO_SF_32 :        noRgb = false; [[fallthrough]];
+        case InternalFormat::AUTO_SF_32_NO_RGB : components = 3; break;
+        default : // AUTO_NO_RGB: the file's own components
+            switch (internalFormatToDataType.at(fileFormat))
+            {
+                case DataType::UnsignedChar :
+                    components = internalFormatToIsUnsigned.at(fileFormat) ?
+                        1 : 0;
+                    break;
+                case DataType::UnsignedInt :
+                    components = 2;
+                    break;
+                case DataType::Float :
+                    components = 3;
+                    break;
+            }
+            break;
+    }
+    if (noRgb && channels == 3)
+        channels = 4;
+    return formats[components][channels-1];
+}
+
+const std::unordered_map<TextureBuffer::WrapMode, std::string>
     TextureBuffer::wrapModeToName =
 {
     {TextureBuffer::WrapMode::MirroredRepeat, "Mirror & repeat"},
@@ -588,8 +656,7 @@ UniquePtr<TextureBuffer2D> TextureBuffer2D::create
             ktx.levels[0].data(),
             ktx.width,
             ktx.height,
-            (requestedFormat != InternalFormat::Undefined) ? requestedFormat : 
-                actualFormat
+            actualFormat // requestedFormat, resolved if Undefined or AUTO_*
         );
     }
     // else if file is .png/.jpg/.bmp/.hdr/..., use stbi
@@ -798,6 +865,11 @@ UniquePtr<AnimatedTextureBuffer2D> AnimatedTextureBuffer2D::create
 )
 {
     if (!GlobalPtr<Window>::valid())
+        return nullUniquePtr<AnimatedTextureBuffer2D>();
+    // stb_image decodes GIFs to 8-bit RGBA, and that data is uploaded as is,
+    // so only 8-bit formats are supported
+    internalFormat = resolveFormat(internalFormat, InternalFormat::RGBA_UNI_8);
+    if (internalFormatToDataType.at(internalFormat) != DataType::UnsignedChar)
         return nullUniquePtr<AnimatedTextureBuffer2D>();
     unsigned char* data = nullptr;
     int* delays = nullptr;
@@ -1354,8 +1426,7 @@ UniquePtr<TextureBuffer3D> TextureBuffer3D::create
             ktx.width,
             ktx.height,
             ktx.depth,
-            (requestedFormat != InternalFormat::Undefined) ? requestedFormat : 
-                actualFormat
+            actualFormat // requestedFormat, resolved if Undefined or AUTO_*
         );
     }
     return nullUniquePtr<TextureBuffer3D>();

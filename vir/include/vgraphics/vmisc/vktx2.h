@@ -75,18 +75,24 @@ enum class Format : uint32_t
     R8_UINT       = 13,
     RG8_UNORM     = 16,
     RG8_UINT      = 20,
+    RGB8_UNORM    = 23, 
+    RGB8_UINT     = 27,
     RGBA8_UNORM   = 37,
     RGBA8_UINT    = 41,
     R32_UINT      = 98,
     R32_SFLOAT    = 100,
     RG32_UINT     = 101,
     RG32_SFLOAT   = 103,
+    RGB32_UINT    = 104,
+    RGB32_SFLOAT  = 106,
     RGBA32_UINT   = 107,
     RGBA32_SFLOAT = 109,
     R64_UINT      = 110,
     R64_SFLOAT    = 112,
     RG64_UINT     = 113,
     RG64_SFLOAT   = 115,
+    RGB64_UINT    = 116,
+    RGB64_SFLOAT  = 118,
     RGBA64_UINT   = 119,
     RGBA64_SFLOAT = 121
 };
@@ -322,6 +328,8 @@ bool encodeKtx2
 //   hold, get the 32-bit format of the same kind (e.g., R64 float -> R_SF_32).
 //   Block-compressed files get the format they decode to (see ktx2::read),
 //   e.g. RGBA_UNI_8 for BC7 and RGBA_SF_32 for BC6H
+// - AUTO_*: the format TextureBuffer::resolveFormat gives for the one
+//   Undefined would get; the texels are then converted to it if needed
 // - Anything else (RGB formats included): the texels are converted.
 //   Values: 8-bit normalized <-> float maps 0-255 to 0.0-1.0. All other
 //   pairs keep the number itself (float 7.6 -> uint 8, uint 200 -> 8-bit
@@ -335,7 +343,8 @@ bool encodeKtx2
 //
 // On success:
 // - internalFormat is the format of the decoded data (requestedFormat, or
-//   the file's nearest one if Undefined was requested)
+//   the one it resolves to if Undefined or AUTO_* was requested); never an
+//   AUTO_* format
 // - texture holds every mip level of the file in that format and in OpenGL
 //   row order; levels[0] is the base level (for cube maps, all six faces,
 //   see the example above). texture.format is the matching ktx2::Format,

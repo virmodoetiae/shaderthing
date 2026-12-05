@@ -21,7 +21,12 @@ public:
     // - UNI, unsigned normalized integer, [0-255] but treated as [0.0-1.0]
     // - UI, unsigned integer
     // - SF, signed float
-    // The last number is the bit depth of each component
+    // The last number is the bit depth of each component.
+    // The AUTO_* formats are requests only, for the create functions that read
+    // file data (no texture ever has one): the number of channels is the
+    // file's own, the components are those in the name (AUTO_NO_RGB: the
+    // file's own too, as Undefined gets them). The _NO_RGB variants turn RGB
+    // into RGBA. See resolveFormat
     enum class InternalFormat
     {
         Undefined = 0,
@@ -40,7 +45,16 @@ public:
         RGBA_UNI_8 = 7,
         RGBA_UI_8 = 8,
         RGBA_UI_32 = 16,
-        RGBA_SF_32 = 9
+        RGBA_SF_32 = 9,
+        AUTO_UNI_8 = 100,
+        AUTO_UI_8 = 101,
+        AUTO_UI_32 = 102,
+        AUTO_SF_32 = 103,
+        AUTO_UNI_8_NO_RGB = 104,
+        AUTO_UI_8_NO_RGB = 105,
+        AUTO_UI_32_NO_RGB = 106,
+        AUTO_SF_32_NO_RGB = 107,
+        AUTO_NO_RGB = 108
     };
     enum class DataType
     {
@@ -161,8 +175,36 @@ public:
             case InternalFormat::RGBA_UI_32 :
             case InternalFormat::RGBA_SF_32 :
                 return 4;
+            // Unknown until the file data is read
+            case InternalFormat::AUTO_UNI_8 :
+            case InternalFormat::AUTO_UI_8 :
+            case InternalFormat::AUTO_UI_32 :
+            case InternalFormat::AUTO_SF_32 :
+            case InternalFormat::AUTO_UNI_8_NO_RGB :
+            case InternalFormat::AUTO_UI_8_NO_RGB :
+            case InternalFormat::AUTO_UI_32_NO_RGB :
+            case InternalFormat::AUTO_SF_32_NO_RGB :
+            case InternalFormat::AUTO_NO_RGB :
+                return 0;
         }
+        return 0;
     }
+    // True for the AUTO_* (request-only) formats
+    static bool isAuto(InternalFormat internalFormat)
+    {
+        return internalFormat >= InternalFormat::AUTO_UNI_8 &&
+               internalFormat <= InternalFormat::AUTO_NO_RGB;
+    }
+    // The internal format to give the data of a file whose own format is
+    // fileFormat (the format Undefined gets for it), when internalFormat is
+    // requested: fileFormat for Undefined, its AUTO_* counterpart for an
+    // AUTO_* format, internalFormat itself otherwise. Undefined if fileFormat
+    // is Undefined and internalFormat is Undefined or AUTO_*
+    static InternalFormat resolveFormat
+    (
+        InternalFormat internalFormat,
+        InternalFormat fileFormat
+    );
     static InternalFormat defaultInternalFormat(uint32_t nChannels)
     {
         switch (nChannels)
@@ -209,19 +251,19 @@ public:
         InternalFormat internalFormat
     );
     // Create a texture object starting from file data loaded from an image file,
-    // e.g., .png, .jpg, .jpeg, etc. The appropriate format will be deduced when
-    // possibile if internalFormat == InternalFormat::Undefined, otherwise the
-    // file format will be enforced. A nullptr is returned if the creation fails
+    // e.g., .png, .jpg, .jpeg, .hdr, .ktx2, etc. The appropriate format will be
+    // deduced when possibile if internalFormat == InternalFormat::Undefined,
+    // partially deduced if it is an AUTO_* format (see InternalFormat),
+    // otherwise the data will be converted to it. A nullptr is returned if the
+    // creation fails
     static UniquePtr<TextureBuffer2D> create
     (
-        const unsigned char* fileData, 
+        const unsigned char* fileData,
         uint32_t size,
         InternalFormat internalFormat = InternalFormat::Undefined
     );
-    // Create a texture object starting from an image file on disk,
-    // e.g., .png, .jpg, .jpeg, etc. The appropriate format will be deduced when
-    // possibile if internalFormat == InternalFormat::Undefined, otherwise the
-    // file format will be enforced. A nullptr is returned if the creation fails
+    // Create a texture object starting from an image file on disk, same as
+    // above
     static UniquePtr<TextureBuffer2D> create
     (
         std::string filepath, 
@@ -362,8 +404,10 @@ public:
     // GL_TEXTURE_CUBE_MAP_POSITIVE_X + i), each starting from its top row.
     // readData returns all six faces, one after the other.
     // In all create functions, the internal format of the file data is used
-    // if internalFormat == InternalFormat::Undefined, otherwise the data is
-    // converted to internalFormat. A nullptr is returned if the creation fails
+    // if internalFormat == InternalFormat::Undefined, resolved from it if
+    // internalFormat is an AUTO_* format (see InternalFormat), otherwise the
+    // data is converted to internalFormat. A nullptr is returned if the
+    // creation fails
  
     // Create a cube map from a KTX2 file on disk holding a whole cube map
     // (all six faces). Any other file is rejected

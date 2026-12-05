@@ -42,6 +42,7 @@ GLint OpenGLInternalFormat(TextureBuffer::InternalFormat internalFormat)
         case TextureBuffer::InternalFormat::RGBA_SF_32 :
             return GL_RGBA32F;
         case TextureBuffer::InternalFormat::Undefined :
+        default : // AUTO_* formats, which no texture has
             return 0;
     }
     return 0;
@@ -84,6 +85,7 @@ GLint OpenGLFormat(TextureBuffer::InternalFormat internalFormat)
         case TextureBuffer::InternalFormat::RGBA_SF_32 :
             return GL_RGBA;
         case TextureBuffer::InternalFormat::Undefined :
+        default : // AUTO_* formats, which no texture has
             return 0;
     }
     return 0;
@@ -113,6 +115,7 @@ GLint OpenGLType(TextureBuffer::InternalFormat internalFormat)
         case TextureBuffer::InternalFormat::RGBA_SF_32 :
             return GL_FLOAT;
         case TextureBuffer::InternalFormat::Undefined :
+        default : // AUTO_* formats, which no texture has
             return 0;
     }
     return 0;
@@ -170,7 +173,12 @@ OpenGLTextureBuffer2D::OpenGLTextureBuffer2D
 ) : 
 TextureBuffer2D(data, width, height, internalFormat)
 {
-    if (width*height == 0 || internalFormat == InternalFormat::Undefined)
+    if 
+    (
+        width*height == 0 || 
+        internalFormat == InternalFormat::Undefined || 
+        isAuto(internalFormat)
+    )
         throw std::runtime_error
         (
             "OpenGLTextureBuffer2D - invalid dimensions or internal format"
@@ -436,7 +444,12 @@ OpenGLAnimatedTextureBuffer2D::OpenGLAnimatedTextureBuffer2D
     InternalFormat internalFormat
 ) : AnimatedTextureBuffer2D(data, width, height, nFrames, internalFormat)
 {
-    if (width*height == 0 || internalFormat == InternalFormat::Undefined)
+    if 
+    (
+        width*height == 0 || 
+        internalFormat == InternalFormat::Undefined || 
+        isAuto(internalFormat)
+    )
         throw std::runtime_error
         (
             "OpenGLAnimatedTextureBuffer2D - invalid dimensions or internal format"
@@ -608,7 +621,12 @@ OpenGLCubeMapBuffer::OpenGLCubeMapBuffer
     InternalFormat internalFormat
 )
 {
-    if (internalFormat == InternalFormat::Undefined || width*height == 0)
+    if 
+    (
+        internalFormat == InternalFormat::Undefined || 
+        isAuto(internalFormat) ||
+        width*height == 0
+    )
         throw std::runtime_error
         (
             "OpenGLCubeMapBuffer - invalid dimensions or internal format"
@@ -793,9 +811,9 @@ void OpenGLCubeMapBuffer::setMinFilterMode
 // row, as in OpenGL's cube map convention (the layout the constructor
 // uploads, with stbi_set_flip_vertically_on_load(false))
 template<typename DataType>
-static void readCubeMapFaces
+void readCubeMapFaces
 (
-    uint32_t id,
+    GLuint id,
     uint32_t width,
     uint32_t height,
     TextureBuffer::InternalFormat internalFormat,
@@ -808,20 +826,24 @@ static void readCubeMapFaces
         size_t(width)*height*TextureBuffer::nChannels(internalFormat);
     if (allocate)
         data = new DataType[6*faceSize];
-    // Tightly packed rows: alignment 1 is right for every format
+    const GLint glFormat = OpenGLFormat(internalFormat);
+    // Tightly packed rows: RGB (and R, RG) rows needn't be a multiple of 4
+    // bytes, and the caller's buffer has no room for padding
+    GLint previousAlignment = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previousAlignment);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glBindTexture(GL_TEXTURE_CUBE_MAP, id);
     for (int i=0; i<6; i++)
         glGetTexImage
         (
-            GL_TEXTURE_CUBE_MAP_POSITIVE_X+i,
+            GL_TEXTURE_CUBE_MAP_POSITIVE_X + i,
             0,
-            OpenGLFormat(internalFormat),
+            glFormat,
             glDataType,
             data + i*faceSize
         );
     glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4); // Default
+    glPixelStorei(GL_PACK_ALIGNMENT, previousAlignment);
 }
 
 void OpenGLCubeMapBuffer::readData(unsigned char*& data, bool allocate)
@@ -878,7 +900,12 @@ OpenGLTextureBuffer3D::OpenGLTextureBuffer3D
 ) : 
 TextureBuffer3D(data, width, height, depth, internalFormat)
 {
-    if (width*height*depth == 0 || internalFormat == InternalFormat::Undefined)
+    if 
+    (
+        width*height*depth == 0 || 
+        internalFormat == InternalFormat::Undefined || 
+        isAuto(internalFormat)
+    )
         throw std::runtime_error
         (
             "OpenGLTextureBuffer3D - invalid dimensions or internal format"
