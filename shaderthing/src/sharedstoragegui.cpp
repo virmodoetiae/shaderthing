@@ -90,303 +90,360 @@ bool SharedStorage::renderGui()
                               // static values not resetting on project reset/
                               // reload
     }
-    ImGui::Text("ssiData type       ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1);
-    if 
-    (
-        ImGui::BeginCombo
-        (
-            "##ssiDataTypeCombo", 
-            intTypeToName.at(intType)
-        )
-    )
-    {
-        for (const auto& item : intTypeToName)
-        {
-            if (ImGui::Selectable(item.second))
-                intType = item.first;
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
-    ImGui::Text("ssiData size       ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1);
-    if (ImGui::InputInt("##ssiDataSize", (int*)(&intDataSize)))
-        intDataSize = std::min(std::max(intDataSize, 1u), 4096u);
-    ImGui::PopItemWidth();
+    // Data settings -----------------------------------------------------------
 
-    static const std::unordered_map<Block::FloatType, const char*> 
-        floatTypeToName =
-        {
-            {Block::FloatType::F64, "Float 64-bit"},
-            {Block::FloatType::F32, "Float 32-bit"}
-        };
-    ImGui::Text("ssfData type       ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1);
-    if 
+    if
     (
-        ImGui::BeginCombo
+        ImGui::CollapsingHeader
         (
-            "##ssfDataTypeCombo", 
-            floatTypeToName.at(floatType)
+            "Data settings",
+            ImGuiTreeNodeFlags_DefaultOpen
         )
     )
     {
-        for (const auto& item : floatTypeToName)
-        {
-            if (ImGui::Selectable(item.second))
-                floatType = item.first;
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
-    ImGui::Text("ssfData size       ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1);
-    if (ImGui::InputInt("##ssfDataSize", (int*)(&floatDataSize)))
-        floatDataSize = std::min(std::max(floatDataSize, 1u), 4194304u);
-    ImGui::PopItemWidth();
-    ImGui::Text("ssfData components ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-1);
-    if 
-    (
-        ImGui::BeginCombo
+        static const std::unordered_map<Block::FloatType, const char*>
+            floatTypeToName =
+            {
+                {Block::FloatType::F64, "Float 64-bit"},
+                {Block::FloatType::F32, "Float 32-bit"}
+            };
+        if
         (
-            "##ssfDataNComponentsCombo", 
-            std::to_string(nFloatComponents).c_str()
+            ImGui::BeginTable
+            (
+                "##sharedStorageDataSettingsTable",
+                4,
+                ImGuiTableFlags_None
+            )
         )
-    )
-    {
-        for (unsigned int nCmpts = 1; nCmpts <= 4; nCmpts++)
         {
-            // Memory alignment issues when using a 3-component vector, it
-            // would required further dynamic typing shenanigans to address,
-            // and it would still occupy as much space in memory as a 4-
-            // component array so... just use that instead
-            if (nCmpts == 3)
-                continue;
-            if (ImGui::Selectable(std::to_string(nCmpts).c_str()))
-                nFloatComponents = nCmpts;
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
+            ImGui::TableSetupColumn
+            (
+                "##sharedStorageDataName",
+                ImGuiTableColumnFlags_WidthFixed
+            );
+            ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn
+            (
+                "Components",
+                ImGuiTableColumnFlags_WidthStretch
+            );
+            ImGui::TableHeadersRow();
 
-    bool disabled = true;
-    if 
-    (
-        intType != block_->intType() ||
-        intDataSize != block_->intDataSize() ||
-        floatType != block_->floatType() ||
-        floatDataSize != block_->floatDataSize() ||
-        nFloatComponents != block_->nFloatComponents()
-    )
-        disabled = false;
-    if (disabled)
-        ImGui::BeginDisabled();
-    if (ImGui::Button("Update shared storage buffer", {-1, 0}))
-    {
-        shadersRequireRecompilation = true;
-        resetBlockAndSSBO
+            // ssiData row -----------------------------------------------------
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("ssiData ");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushItemWidth(-FLT_MIN);
+            if
+            (
+                ImGui::BeginCombo
+                (
+                    "##ssiDataTypeCombo",
+                    intTypeToName.at(intType)
+                )
+            )
+            {
+                for (const auto& item : intTypeToName)
+                {
+                    if (ImGui::Selectable(item.second))
+                        intType = item.first;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            ImGui::TableSetColumnIndex(2);
+            ImGui::PushItemWidth(-FLT_MIN);
+            if (ImGui::InputInt("##ssiDataSize", (int*)(&intDataSize)))
+                intDataSize = std::min(std::max(intDataSize, 1u), 4096u);
+            ImGui::PopItemWidth();
+            // ssiData is scalar, so it has no components setting
+
+            // ssfData row -----------------------------------------------------
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("ssfData ");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushItemWidth(-FLT_MIN);
+            if
+            (
+                ImGui::BeginCombo
+                (
+                    "##ssfDataTypeCombo",
+                    floatTypeToName.at(floatType)
+                )
+            )
+            {
+                for (const auto& item : floatTypeToName)
+                {
+                    if (ImGui::Selectable(item.second))
+                        floatType = item.first;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            ImGui::TableSetColumnIndex(2);
+            ImGui::PushItemWidth(-FLT_MIN);
+            if (ImGui::InputInt("##ssfDataSize", (int*)(&floatDataSize)))
+                floatDataSize =
+                    std::min(std::max(floatDataSize, 1u), 4194304u);
+            ImGui::PopItemWidth();
+            ImGui::TableSetColumnIndex(3);
+            ImGui::PushItemWidth(-FLT_MIN);
+            if
+            (
+                ImGui::BeginCombo
+                (
+                    "##ssfDataNComponentsCombo",
+                    std::to_string(nFloatComponents).c_str()
+                )
+            )
+            {
+                for (unsigned int nCmpts = 1; nCmpts <= 4; nCmpts++)
+                {
+                    // Memory alignment issues when using a 3-component
+                    // vector, it would required further dynamic typing
+                    // shenanigans to address, and it would still occupy as
+                    // much space in memory as a 4-component array so... just
+                    // use that instead
+                    if (nCmpts == 3)
+                        continue;
+                    if (ImGui::Selectable(std::to_string(nCmpts).c_str()))
+                        nFloatComponents = nCmpts;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopItemWidth();
+            ImGui::EndTable();
+        }
+
+        bool disabled = true;
+        if 
         (
-            intType,
-            floatType,
-            nFloatComponents,
-            intDataSize,
-            floatDataSize
-        );
-        intType = block_->intType();
-        floatType = block_->floatType();
-        nFloatComponents = block_->nFloatComponents();
-        intDataSize = block_->intDataSize();
-        floatDataSize = block_->floatDataSize();
-    }
-    if (disabled)
-        ImGui::EndDisabled();
-    if 
-    (
-        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && 
-        ImGui::BeginTooltip()
-    )
-    {
-        float vSpace = ImGui::GetTextLineHeightWithSpacing();
-        ImGui::Text("Important notes and tips:");
-        ImGui::Dummy({-1, .25f*vSpace});
-        ImGui::Bullet(); ImGui::Text(
+            intType != block_->intType() ||
+            intDataSize != block_->intDataSize() ||
+            floatType != block_->floatType() ||
+            floatDataSize != block_->floatDataSize() ||
+            nFloatComponents != block_->nFloatComponents()
+        )
+            disabled = false;
+        if (disabled)
+            ImGui::BeginDisabled();
+        if (ImGui::Button("Update shared storage buffer", {-1, 0}))
+        {
+            shadersRequireRecompilation = true;
+            resetBlockAndSSBO
+            (
+                intType,
+                floatType,
+                nFloatComponents,
+                intDataSize,
+                floatDataSize
+            );
+            intType = block_->intType();
+            floatType = block_->floatType();
+            nFloatComponents = block_->nFloatComponents();
+            intDataSize = block_->intDataSize();
+            floatDataSize = block_->floatDataSize();
+        }
+        if (disabled)
+            ImGui::EndDisabled();
+        if 
+        (
+            ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && 
+            ImGui::BeginTooltip()
+        )
+        {
+            float vSpace = ImGui::GetTextLineHeightWithSpacing();
+            ImGui::Text("Important notes and tips:");
+            ImGui::Dummy({-1, .25f*vSpace});
+            ImGui::Bullet(); ImGui::Text(
 "updating the storage buffer automatically recompiles all layers;");
-        ImGui::Dummy({-1, .25f*vSpace});
-        ImGui::Bullet(); ImGui::Text(
+            ImGui::Dummy({-1, .25f*vSpace});
+            ImGui::Bullet(); ImGui::Text(
 R"(using 64-bit types may require enabling additional OpenGL extensions from 
 'Properties' -> 'OpenGL extensions'. The specific extension(s) to be enabled,
 if any, will be dispalyed in the layer compilation error messages on storage
 buffer update;)");
-        ImGui::Dummy({-1, .25f*vSpace});
-        ImGui::Bullet(); ImGui::Text(
+            ImGui::Dummy({-1, .25f*vSpace});
+            ImGui::Bullet(); ImGui::Text(
 R"(in GLSL, 64-bit floating point numbers should be declared with the 'lf' 
 suffix (e.g., 'double x = 1.389lf;'), else they might be interpreted as 32-
 bit floating point numbers. Similarly, 64-bit signed and unsigned integers
 should be suffixed by 'l' and 'ul' respectively (e.g., 'uint64_t x = 1389l;',
 'int64_t x = 1389ul;'))");
-        ImGui::EndTooltip();
-    }
-    
-    float controlsHeight = 8.*ImGui::GetTextLineHeightWithSpacing();
-    if (block_->nFloatComponents() == 1)
-        controlsHeight *= .8;
-    {
-        ImGui::BeginChild
-        (
-            "##sharedStorageIntControlsChild", 
-            ImVec2(ImGui::GetContentRegionAvail().x * 0.30f, controlsHeight),
-            false
-        );
-        ImGui::SeparatorText("ssiData");
-        
-        ImGui::Text("View start ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(-1);
-        if (ImGui::InputInt("##intStartIndex", (int*)(&gui_.intDataViewStartIndex)))
-            gui_.intDataViewStartIndex = 
-                std::max
-                (
-                    std::min
-                    (
-                        gui_.intDataViewStartIndex, 
-                        gui_.intDataViewEndIndex
-                    ),
-                    0
-                );
-        ImGui::PopItemWidth();
-        
-        ImGui::Text("View end   ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(-1);
-        ImGui::InputInt("##intEndIndex", (int*)(&gui_.intDataViewEndIndex));
-            gui_.intDataViewEndIndex = 
-                std::max
-                (
-                    std::min
-                    (
-                        gui_.intDataViewEndIndex, 
-                        (int)block_->intDataSize()-1
-                    ),
-                    gui_.intDataViewStartIndex
-                );
-        ImGui::PopItemWidth();
-        
-        ImGui::EndChild();
-    }
-    ImGui::SameLine();
-    {
-        ImGui::BeginChild
-        (
-            "##sharedStorageVecControlsChild", 
-            ImVec2(0, controlsHeight),
-            false
-        );
-        ImGui::SeparatorText("ssfData");
-
-        ImGui::Text("View start        ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(-1);
-        if (ImGui::InputInt("##intStartIndex", (int*)(&gui_.floatDataViewStartIndex)))
-            gui_.floatDataViewStartIndex = 
-                std::max
-                (
-                    std::min
-                    (
-                        gui_.floatDataViewStartIndex, 
-                        gui_.floatDataViewEndIndex
-                    ),
-                    0
-                );
-        ImGui::PopItemWidth();
-        
-        ImGui::Text("View end          ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(-1);
-        ImGui::InputInt("##intEndIndex", (int*)(&gui_.floatDataViewEndIndex));
-            gui_.floatDataViewEndIndex = 
-                std::max
-                (
-                    std::min
-                    (
-                        gui_.floatDataViewEndIndex, 
-                        (int)block_->floatDataSize()-1
-                    ),
-                    gui_.floatDataViewStartIndex
-                );
-        ImGui::PopItemWidth();
-
-        ImGui::Text("Show color        ");
-        ImGui::SameLine();
-        ImGui::Checkbox
-        (
-            "##floatDataShowColor", 
-            &gui_.isFloatDataAlsoShownAsColor
-        );
-
-        ImGui::Text("Precision, format ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(10*fontSize);
-        if 
-        (
-            ImGui::SliderInt
-            (
-                "##floatDataPrecision", 
-                (int*)(&gui_.floatDataViewPrecision), 
-                0, 
-                15
-            )
-        )
-        {
-            gui_.floatDataViewFormat = 
-                "%."+
-                std::to_string(gui_.floatDataViewPrecision)+
-                (gui_.floatDataViewExponentialFormat ? "e" : "f");
+            ImGui::EndTooltip();
         }
-        ImGui::PopItemWidth();
-        ImGui::SameLine();
-        if 
+    }
+
+    // View settings -----------------------------------------------------------
+
+    if 
+    (
+        ImGui::CollapsingHeader
         (
-            ImGui::Button
-            (
-                gui_.floatDataViewExponentialFormat ?
-                "Scientific" : "Decimal",
-                {-1, 0}
-            )
+            "View settings", 
+            ImGuiTreeNodeFlags_DefaultOpen
         )
+    )
+    {
+        float controlsHeight = 8.*ImGui::GetTextLineHeightWithSpacing();
+        if (block_->nFloatComponents() == 1)
+            controlsHeight *= .8;
         {
-            gui_.floatDataViewExponentialFormat = 
-                !gui_.floatDataViewExponentialFormat;
-            gui_.floatDataViewFormat = 
-                "%."+
-                std::to_string(gui_.floatDataViewPrecision)+
-                (gui_.floatDataViewExponentialFormat ? "e" : "f");
+            ImGui::BeginChild
+            (
+                "##sharedStorageIntControlsChild", 
+                ImVec2(ImGui::GetContentRegionAvail().x * 0.30f, controlsHeight),
+                false
+            );
+            ImGui::SeparatorText("ssiData");
+        
+            ImGui::Text("View start ");
+            ImGui::SameLine();
+            ImGui::PushItemWidth(-1);
+            if (ImGui::InputInt("##intStartIndex", (int*)(&gui_.intDataViewStartIndex)))
+                gui_.intDataViewStartIndex = 
+                    std::max
+                    (
+                        std::min
+                        (
+                            gui_.intDataViewStartIndex, 
+                            gui_.intDataViewEndIndex
+                        ),
+                        0
+                    );
+            ImGui::PopItemWidth();
+        
+            ImGui::Text("View end   ");
+            ImGui::SameLine();
+            ImGui::PushItemWidth(-1);
+            ImGui::InputInt("##intEndIndex", (int*)(&gui_.intDataViewEndIndex));
+                gui_.intDataViewEndIndex = 
+                    std::max
+                    (
+                        std::min
+                        (
+                            gui_.intDataViewEndIndex, 
+                            (int)block_->intDataSize()-1
+                        ),
+                        gui_.intDataViewStartIndex
+                    );
+            ImGui::PopItemWidth();
+        
+            ImGui::EndChild();
         }
-        if (block_->nFloatComponents() > 1)
+        ImGui::SameLine();
         {
-            ImGui::Text("Show components   ");
-            static const char* labels[4] = {"x ", "y ", "z ", "w"};
-            for (unsigned int i=0; i<block_->nFloatComponents(); i++)
+            ImGui::BeginChild
+            (
+                "##sharedStorageVecControlsChild", 
+                ImVec2(0, controlsHeight),
+                false
+            );
+            ImGui::SeparatorText("ssfData");
+
+            ImGui::Text("View start        ");
+            ImGui::SameLine();
+            ImGui::PushItemWidth(-1);
+            if (ImGui::InputInt("##intStartIndex", (int*)(&gui_.floatDataViewStartIndex)))
+                gui_.floatDataViewStartIndex = 
+                    std::max
+                    (
+                        std::min
+                        (
+                            gui_.floatDataViewStartIndex, 
+                            gui_.floatDataViewEndIndex
+                        ),
+                        0
+                    );
+            ImGui::PopItemWidth();
+        
+            ImGui::Text("View end          ");
+            ImGui::SameLine();
+            ImGui::PushItemWidth(-1);
+            ImGui::InputInt("##intEndIndex", (int*)(&gui_.floatDataViewEndIndex));
+                gui_.floatDataViewEndIndex = 
+                    std::max
+                    (
+                        std::min
+                        (
+                            gui_.floatDataViewEndIndex, 
+                            (int)block_->floatDataSize()-1
+                        ),
+                        gui_.floatDataViewStartIndex
+                    );
+            ImGui::PopItemWidth();
+
+            ImGui::Text("Show color        ");
+            ImGui::SameLine();
+            ImGui::Checkbox
+            (
+                "##floatDataShowColor", 
+                &gui_.isFloatDataAlsoShownAsColor
+            );
+
+            ImGui::Text("Precision, format ");
+            ImGui::SameLine();
+            ImGui::PushItemWidth(10*fontSize);
+            if 
+            (
+                ImGui::SliderInt
+                (
+                    "##floatDataPrecision", 
+                    (int*)(&gui_.floatDataViewPrecision), 
+                    0, 
+                    15
+                )
+            )
             {
-                ImGui::SameLine();
-                std::string label = "##floatDataShowCmpt"+std::to_string(i);
-                ImGui::Checkbox(label.c_str(), &gui_.floatDataViewComponents[i]);
-                ImGui::SameLine();
-                ImGui::Text("%s", labels[i]);
+                gui_.floatDataViewFormat = 
+                    "%."+
+                    std::to_string(gui_.floatDataViewPrecision)+
+                    (gui_.floatDataViewExponentialFormat ? "e" : "f");
             }
+            ImGui::PopItemWidth();
+            ImGui::SameLine();
+            if 
+            (
+                ImGui::Button
+                (
+                    gui_.floatDataViewExponentialFormat ?
+                    "Scientific" : "Decimal",
+                    {-1, 0}
+                )
+            )
+            {
+                gui_.floatDataViewExponentialFormat = 
+                    !gui_.floatDataViewExponentialFormat;
+                gui_.floatDataViewFormat = 
+                    "%."+
+                    std::to_string(gui_.floatDataViewPrecision)+
+                    (gui_.floatDataViewExponentialFormat ? "e" : "f");
+            }
+            if (block_->nFloatComponents() > 1)
+            {
+                ImGui::Text("Show components   ");
+                static const char* labels[4] = {"x ", "y ", "z ", "w"};
+                for (unsigned int i=0; i<block_->nFloatComponents(); i++)
+                {
+                    ImGui::SameLine();
+                    std::string label = "##floatDataShowCmpt"+std::to_string(i);
+                    ImGui::Checkbox(label.c_str(), &gui_.floatDataViewComponents[i]);
+                    ImGui::SameLine();
+                    ImGui::Text("%s", labels[i]);
+                }
+            }
+            else
+                gui_.floatDataViewComponents[0] = true;
+
+            ImGui::EndChild();
         }
-        else
-            gui_.floatDataViewComponents[0] = true;
-
-        ImGui::EndChild();
     }
-
     ImGui::Separator();
 
     buffer_->fenceSync(); // Ensure all shaders have finished writing data
