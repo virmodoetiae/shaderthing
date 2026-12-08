@@ -284,21 +284,30 @@ UPtr<Texture2DResource> Texture2DResource::loadFrom(const ObjectIO& io)
     // The data is either KTX2 data or, in older projects, the data of the
     // image file the texture was loaded from
     bool hasData = io.hasMember("data");
+    bool isSet = false;
     if (hasData)
     {
+        // No copy needed, as set copies the data
         unsigned int dataSize;
-        const char* data = io.read("data", true, &dataSize);
-        resource->set((const unsigned char*)data, dataSize);
+        const char* data = io.read("data", false, &dataSize);
+        isSet = resource->set((const unsigned char*)data, dataSize);
     }
-    else
-    {
-        unsigned int width, height;
-        width = io.read<unsigned int>("width");
-        height = io.read<unsigned int>("height");
-        InternalFormat internalFormat =
-            (InternalFormat)io.read<unsigned int>("internalFormat");
-        resource->set(width, height, internalFormat);
-    }
+    // Blank if the contents were not saved or could not be loaded
+    if
+    (
+        !isSet &&
+        io.hasMember("width") &&
+        io.hasMember("height") &&
+        io.hasMember("internalFormat")
+    )
+        isSet = resource->set
+        (
+            io.read<unsigned int>("width"),
+            io.read<unsigned int>("height"),
+            (InternalFormat)io.read<unsigned int>("internalFormat")
+        );
+    if (!isSet)
+        return vir::nullUniquePtr<Texture2DResource>();
     resource->saveContents = io.readOrDefault<bool>("saveContents", hasData);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));
@@ -647,13 +656,15 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::loadFrom
     (
         new AnimatedTexture2DResource()
     );
+    bool isSet = false;
     if (io.hasMember("data"))
     {
+        // No copy needed, as set copies the data
         unsigned int size;
-        const char* data = io.read("data", true, &size);
-        resource->set((unsigned char*)data, size);
+        const char* data = io.read("data", false, &size);
+        isSet = resource->set((unsigned char*)data, size);
     }
-    else
+    else if (io.hasMember("frames"))
     {
         auto frameNames = io.read<std::vector<std::string>>("frames");
         std::vector<WPtr<Texture2DResource>> referencedResources(frameNames.size());
@@ -671,9 +682,11 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::loadFrom
             }
             ++i;
         }
-        resource->set(referencedResources);
+        isSet = resource->set(referencedResources);
     }
-    resource->autoUpdateMipmap = 
+    if (!isSet)
+        return vir::nullUniquePtr<AnimatedTexture2DResource>();
+    resource->autoUpdateMipmap =
         io.readOrDefault<bool>("autoUpdateMipmap", false);
     
     resource->native_->setFps(io.read<float>("animationFps"));
@@ -866,22 +879,42 @@ bool CubemapResource::set
     }
     if (!vir::CubeMapBuffer::validFaces(nativeFaces))
         return false;
-    const InternalFormat internalFormat = nativeFaces[0]->internalFormat();
+    // Faces of different internal formats are only supported if all of them
+    // are 8-bit normalized, in which case they are all expanded to RGBA (e.g.,
+    // cubemaps of older projects, whose faces are now loaded with the channel
+    // count of their image files)
+    auto isUni8 = [](InternalFormat format)
+    {
+        return
+            format == InternalFormat::R_UNI_8 ||
+            format == InternalFormat::RG_UNI_8 ||
+            format == InternalFormat::RGB_UNI_8 ||
+            format == InternalFormat::RGBA_UNI_8;
+    };
+    InternalFormat internalFormat = nativeFaces[0]->internalFormat();
     for (int i=1; i<6; i++)
-        if (nativeFaces[i]->internalFormat() != internalFormat)
-            return false;
+    {
+        if (nativeFaces[i]->internalFormat() == internalFormat)
+            continue;
+        for (int j=0; j<6; j++)
+            if (!isUni8(nativeFaces[j]->internalFormat()))
+                return false;
+        internalFormat = InternalFormat::RGBA_UNI_8;
+        break;
+    }
     // Read back the current contents of each face (thus including blank faces
-    // or faces modified by shaders), as raw texels of the shared internal
+    // or faces modified by shaders), as raw texels of the face's own internal
     // format
     const unsigned int faceSize = nativeFaces[0]->width();
-    const size_t rowSize =
-        size_t(faceSize)*
-        vir::TextureBuffer::internalFormatToBytes.at(internalFormat);
     std::vector<unsigned char> faceData[6];
     const unsigned char* faceDataPtrs[6];
     for (int i=0; i<6; i++)
     {
         auto face = faces[i]->native();
+        const InternalFormat faceFormat = face->internalFormat();
+        const size_t rowSize =
+            size_t(faceSize)*
+            vir::TextureBuffer::internalFormatToBytes.at(faceFormat);
         faceData[i].resize(rowSize*faceSize);
         switch (face->dataType())
         {
@@ -913,6 +946,27 @@ bool CubemapResource::set
                 faceData[i].begin() + (row+1)*rowSize,
                 faceData[i].begin() + (faceSize-1-row)*rowSize
             );
+        // Expansion to RGBA, with the same channel swizzling used when
+        // sampling the face itself
+        if (faceFormat != internalFormat)
+        {
+            const size_t nChannels =
+                vir::TextureBuffer::internalFormatToBytes.at(faceFormat);
+            const size_t nPixels = size_t(faceSize)*faceSize;
+            std::vector<unsigned char> rgba(4*nPixels);
+            for (size_t p=0; p<nPixels; p++)
+            {
+                const unsigned char* src = &faceData[i][nChannels*p];
+                unsigned char* dst = &rgba[4*p];
+                dst[0] = src[0];
+                dst[1] = nChannels >= 3 ? src[1] : src[0];
+                dst[2] = nChannels >= 3 ? src[2] : src[0];
+                dst[3] =
+                    nChannels == 2 ? src[1] :
+                    nChannels == 4 ? src[3] : 255;
+            }
+            faceData[i].swap(rgba);
+        }
         faceDataPtrs[i] = faceData[i].data();
     }
     bool preserveSettings = native_.valid();
@@ -1040,22 +1094,32 @@ UPtr<CubemapResource> CubemapResource::loadFrom
         }
         return faces;
     };
+    bool isSet = false;
     if (io.hasMember("data"))
     {
+        // No copy needed, as set copies the data
         unsigned int dataSize;
-        const char* data = io.read("data", true, &dataSize);
-        resource->set((const unsigned char*)data, dataSize);
+        const char* data = io.read("data", false, &dataSize);
+        isSet = resource->set((const unsigned char*)data, dataSize);
     }
-    else if (io.hasMember("faceSize"))
+    // Blank if the contents were not saved or could not be loaded
+    if
+    (
+        !isSet &&
+        io.hasMember("faceSize") &&
+        io.hasMember("internalFormat")
+    )
     {
-        resource->set
+        isSet = resource->set
         (
             io.read<unsigned int>("faceSize"),
             (InternalFormat)io.read<unsigned int>("internalFormat")
         );
     }
-    else if (io.hasMember("faces")) // Older projects
-        resource->set(readFaces("faces"));
+    if (!isSet && io.hasMember("faces")) // Older projects
+        isSet = resource->set(readFaces("faces"));
+    if (!isSet)
+        return vir::nullUniquePtr<CubemapResource>();
     if (io.hasMember("sourceFaces"))
     {
         resource->isCreatedFromFaces_ = true;
@@ -1217,22 +1281,32 @@ UPtr<Texture3DResource> Texture3DResource::loadFrom(const ObjectIO& io)
 {
     auto resource = UPtr<Texture3DResource>(new Texture3DResource());
     bool hasData = io.hasMember("data");
+    bool isSet = false;
     if (hasData)
     {
+        // No copy needed, as set copies the data
         unsigned int dataSize;
-        const char* data = io.read("data", true, &dataSize);
-        resource->set((const unsigned char*)data, dataSize);
+        const char* data = io.read("data", false, &dataSize);
+        isSet = resource->set((const unsigned char*)data, dataSize);
     }
-    else
-    {
-        unsigned int width, height, depth;
-        width = io.read<unsigned int>("width");
-        height = io.read<unsigned int>("height");
-        depth = io.read<unsigned int>("depth");
-        InternalFormat internalFormat =
-            (InternalFormat)io.read<unsigned int>("internalFormat");
-        resource->set(width, height, depth, internalFormat);
-    }
+    // Blank if the contents were not saved or could not be loaded
+    if
+    (
+        !isSet &&
+        io.hasMember("width") &&
+        io.hasMember("height") &&
+        io.hasMember("depth") &&
+        io.hasMember("internalFormat")
+    )
+        isSet = resource->set
+        (
+            io.read<unsigned int>("width"),
+            io.read<unsigned int>("height"),
+            io.read<unsigned int>("depth"),
+            (InternalFormat)io.read<unsigned int>("internalFormat")
+        );
+    if (!isSet)
+        return vir::nullUniquePtr<Texture3DResource>();
     resource->saveContents = io.readOrDefault<bool>("saveContents", hasData);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));

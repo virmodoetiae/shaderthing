@@ -1096,20 +1096,26 @@ void App::renderLayersTabBarGui()
                 ImGui::Text("This action cannot be undone!");
                 if (ImGui::Button("Delete"))
                 {
+                    // Captured by pointer, as the layers might be re-ordered
+                    // before the action is executed
+                    auto layerPtr = layer.get();
                     deferredActionBuffer.add
                     (
-                        [&layer, this]()
+                        [layerPtr, this]()
                         {
-                            layers.erase
+                            auto it = std::find
                             (
-                                std::remove
-                                (
-                                    layers.begin(), 
-                                    layers.end(), 
-                                    layer
-                                ), 
-                                layers.end()
+                                layers.begin(),
+                                layers.end(),
+                                layerPtr
                             );
+                            if (it == layers.end())
+                                return;
+                            // If the layer renders to a framebuffer, its
+                            // resource refers to the layer's own framebuffer
+                            // and name, so it must be removed first
+                            removeLayerFromResources(it->getWeak());
+                            layers.erase(it);
                         }
                     );
                     ImGui::CloseCurrentPopup();
@@ -2845,9 +2851,9 @@ void App::renderResourcesTableRowGui(int row)
         (
             [this, ptr]()
             {
-                auto r = 
-                    std::find(resources.begin(), resources.end(), ptr);
-                resources.erase(r);
+                auto r = std::find(resources.begin(), resources.end(), ptr);
+                if (r != resources.end())
+                    resources.erase(r);
             }
         );
     }
@@ -3205,7 +3211,16 @@ void App::renderCreateResourcePopup
             (
                 [this, &egd]()
                 {
-                    resources.emplace_back(ResourceType::create(egd));
+                    auto resource = ResourceType::create(egd);
+                    if (!resource.valid())
+                    {
+                        StatusBar::queueTemporaryMessage
+                        (
+                            "Could not create the requested resource"
+                        );
+                        return;
+                    }
+                    resources.emplace_back(std::move(resource));
                     egd = {};
                 }
             );

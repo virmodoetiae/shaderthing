@@ -216,13 +216,15 @@ public:
 
     void setMouseCaptured(bool flag);
 
-    void saveTo
+    // Returns false if the project could not be written to disk
+    bool saveTo
     (
         const std::string& filepath, 
         bool triggeredByAutosave = false
     );
 
-    void loadFrom
+    // Returns false if the project file or data cannot be read
+    bool loadFrom
     (
         const std::string& filepathOrData,
         bool fromMemory

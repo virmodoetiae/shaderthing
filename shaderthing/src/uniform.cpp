@@ -165,7 +165,11 @@ void Uniform::loadAllFrom
             {
                 uniform->setType(type);
                 uniform->gui.showBounds = false;
-                std::string resourceName = uniformData.read("value", false);
+                // No value is saved if no resource was assigned
+                const char* value = uniformData.read("value", false);
+                if (value == nullptr)
+                    break;
+                std::string resourceName(value);
                 bool found = false;
                 for (auto& resource : resources)
                 {

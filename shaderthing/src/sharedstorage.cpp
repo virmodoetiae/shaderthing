@@ -33,10 +33,9 @@ void SharedStorage::resetBlockAndSSBO
     const unsigned int floatDataSize
 )
 {
-    //if (block_ != nullptr)
-    //    delete block_;
-    //if (buffer_ != nullptr)
-    //    delete buffer_;
+    // Deleted only once replaced by a new block (the old buffer_, instead, is
+    // automatically deleted on replacement)
+    Block* block0 = block_;
 
     // Preprocessor madness to have dynamic types for the TypedBlock (4*2*4 = 32
     // different combinations)
@@ -93,7 +92,9 @@ default :                                                                   \
     //-------------------------------------
     
     INITIALIZE_BLOCK_AND_SSBO(intType, floatType, nFloatComponents)
-    
+    if (block0 != block_)
+        delete block0;
+
     // Changing type and/or resizing may turn some of the data in memory
     // into garbage, so make sure to clean up the storage
     block_->clear();

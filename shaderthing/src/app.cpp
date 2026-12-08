@@ -1197,7 +1197,7 @@ void App::setMouseCaptured(bool flag)
 
 //----------------------------------------------------------------------------//
 
-void App::saveTo
+bool App::saveTo
 (
     const std::string& filepath, 
     bool triggeredByAutosave
@@ -1302,7 +1302,18 @@ void App::saveTo
 
     PostProcess::saveStaticData(io);
     
-    io.writeContentsToDisk();
+    if (!io.writeContentsToDisk())
+    {
+        // Reset anyways so to avoid re-attempting an auto-save at every frame
+        project_.timeSinceLastSave = 0;
+        StatusBar::queueTemporaryMessage
+        (
+            "Could not save to '" + filepath + "', the file might be in use "
+            "or read-only",
+            3*StatusBar::defaultMessageDuration
+        );
+        return false;
+    }
 
     project_.timeSinceLastSave = 0;
     project_.forceSaveAs = false;
@@ -1313,23 +1324,24 @@ void App::saveTo
         StatusBar::defaultMessageDuration,
         0xff25ff50
     );
+    return true;
 }
 
 //----------------------------------------------------------------------------//
 
-void App::loadFrom
+bool App::loadFrom
 (
     const std::string& filepathOrData,
     bool fromMemory
 )
 {
-    project_ = {};
-    auto project = 
-        fromMemory ? 
-        ObjectIO(filepathOrData) : 
+    auto project =
+        fromMemory ?
+        ObjectIO(filepathOrData) :
         ObjectIO(filepathOrData.c_str(), ObjectIO::Mode::Read);
     if (!project.isValid())
-        return; // TODO Could display an error via ImGui
+        return false;
+    project_ = {};
 
     *font_.scale = project.read<float>("UIScale");
     project_.isAutoSaveEnabled = project.readOrDefault<bool>
@@ -1367,6 +1379,22 @@ void App::loadFrom
     };
     auto ioResources = project.readObject("resources");
 
+    // Resources that cannot be loaded (e.g., because of corrupted data) are
+    // skipped, and any uniforms using them are left unassigned
+    std::string failedResourceNames;
+    auto addResource =
+    [this, &failedResourceNames](UPtr<Resource>&& resource, const char* name)
+    {
+        if (resource.valid())
+        {
+            resources.emplace_back(std::move(resource));
+            return;
+        }
+        if (!failedResourceNames.empty())
+            failedResourceNames += ", ";
+        failedResourceNames += "'" + std::string(name) + "'";
+    };
+
     // First, load all resources of type Texture2D as these might be referenced
     // by AnimatedTexture2D or Cubemap resources
     for (auto ioResourceName : ioResources.members())
@@ -1375,9 +1403,10 @@ void App::loadFrom
         auto type = ioType(ioResource);
         if (type != Resource::Type::Texture2D)
             continue;
-        resources.emplace_back
+        addResource
         (
-            Texture2DResource::loadFrom(ioResource)
+            Texture2DResource::loadFrom(ioResource),
+            ioResourceName
         );
     }
     // Then load all the remaining resources
@@ -1390,29 +1419,38 @@ void App::loadFrom
             default :
                 continue;
             case Resource::Type::Texture3D :
-                resources.emplace_back
+                addResource
                 (
-                    Texture3DResource::loadFrom(ioResource)
+                    Texture3DResource::loadFrom(ioResource),
+                    ioResourceName
                 );
                 break;
             case Resource::Type::AnimatedTexture2D :
-                resources.emplace_back
+                addResource
                 (
                     AnimatedTexture2DResource::loadFrom
                     (
-                        ioResource, 
+                        ioResource,
                         resources
-                    )
+                    ),
+                    ioResourceName
                 );
                 break;
             case Resource::Type::Cubemap :
-                resources.emplace_back
+                addResource
                 (
-                    CubemapResource::loadFrom(ioResource, resources)
+                    CubemapResource::loadFrom(ioResource, resources),
+                    ioResourceName
                 );
                 break;
         }
     }
+    if (!failedResourceNames.empty())
+        StatusBar::queueTemporaryMessage
+        (
+            "Could not load resource(s) " + failedResourceNames,
+            3*StatusBar::defaultMessageDuration
+        );
 
     // Load SharedUniforms -----------------------------------------------------
 
@@ -1605,11 +1643,14 @@ void App::loadFrom
         project.readOrDefault<unsigned int>("nRenderingTiles", 1);
     setRenderingTiles(nTiles);
 
+    // Load PostProcess custom data, if any
+    PostProcess::loadStaticData(project);
+
     // Load Exporter -----------------------------------------------------------
     exportState = ExportState();
     exportState.gifEncoder = vir::makeUnique<vir::GifEncoder>();
     if (!project.hasMember("exporter"))
-        return;
+        return true;
     auto ioExport = project.readObject("exporter");
     exportState.type = (ExportType)ioExport.read<int>("type");
     exportState.outputResolution = outputResolution;
@@ -1631,9 +1672,7 @@ void App::loadFrom
     READ_ITEM(gifPaletteBitDepth, int)
     READ_ITEM(gifAlphaCutoff, int)
     READ_ITEM2(gifDitherMode, int, DitherMode)
-
-    // Load PostProcess custom data, if any
-    PostProcess::loadStaticData(project);
+    return true;
 }
 
 //----------------------------------------------------------------------------//
@@ -1757,8 +1796,21 @@ void App::onLoadCallback()
                 if (!fileDialog.hasSelection()) // Cancelled
                     return;
                 auto filepath = fileDialog.selection().front();
+                fileDialog.clearSelection();
+                // On failure, the current project (and its filepath, used by
+                // auto-saving) is left untouched
+                if (!loadFrom(filepath, false))
+                {
+                    StatusBar::queueTemporaryMessage
+                    (
+                        "Could not load '" + Helpers::filename(filepath) +
+                        "': the file cannot be read or is not a valid "
+                        "project file",
+                        3*StatusBar::defaultMessageDuration
+                    );
+                    return;
+                }
                 project_.forceSaveAs = true;
-                loadFrom(filepath, false);
                 project_.filepath = // Trim .bak if applicable
                     (
                         filepath.size() >= 4 && 
@@ -1770,7 +1822,10 @@ void App::onLoadCallback()
                 (
                     project_.filepath
                 );
-                fileDialog.clearSelection();
+                vir::Window::instance()->setTitle
+                (
+                    "ShaderThing - " + project_.filename
+                );
             },
             [this](){return !fileDialog.isOpen();}
         );
@@ -1797,8 +1852,19 @@ void App::onSaveAsCallback()
         (
             [this]()
             {
-                if (fileDialog.hasSelection())
-                    saveTo(fileDialog.selection().front());
+                if (!fileDialog.hasSelection()) // Cancelled
+                    return;
+                auto filepath = fileDialog.selection().front();
+                fileDialog.clearSelection();
+                if (!saveTo(filepath))
+                    return;
+                // Further saves (and auto-saves) go to the new file
+                project_.filepath = filepath;
+                project_.filename = Helpers::filename(filepath);
+                vir::Window::instance()->setTitle
+                (
+                    "ShaderThing - " + project_.filename
+                );
             },
             [this](){return !fileDialog.isOpen();}
         );
