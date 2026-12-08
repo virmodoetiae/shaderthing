@@ -449,74 +449,87 @@ void Resource::renderSettingsGui
         auto texture = (Texture2DResource*)this;
         if (ImGui::Button("Export", {-1, 0}))
         {
-            Resource::fileDialog.runSaveFileDialog
+            if
             (
-                "Save image to",
-                {
-                    "Image files (.png,.jpg,.jpeg,.bmp,.ktx2)",
-                    "*.png *.jpg *.jpeg *.bmp *.ktx2"
-                }
-            );
-            dab.add
-            (
-                [texture]()
-                {
-                    auto filepath = Resource::fileDialog.selection().front();
-                    auto extension = Helpers::fileExtension(filepath);
-                    if (extension == ".ktx2")
+                Resource::fileDialog.runSaveFileDialog
+                (
+                    "Save image to",
                     {
-                        auto fileData = std::vector<unsigned char>();
-                        std::string error;
-                        vir::encodeKtx2(*texture->native(), fileData, &error);
-                        Helpers::writeFile(filepath, fileData);
-                        return;
+                        "Image files (.png,.jpg,.jpeg,.bmp,.ktx2)",
+                        "*.png *.jpg *.jpeg *.bmp *.ktx2"
                     }
-                    // Else can be managed via stbi. The data read back has
-                    // the texture's own number of channels (1, 2 or 4)
-                    unsigned char* data;
-                    texture->native()->readData(data, true);
-                    const int nChannels = int(texture->nChannels());
-                    stbi_flip_vertically_on_write(true);
-                    stbi_write_png_compression_level = 9;
-                    if (extension == ".png")
+                )
+            )
+            {
+                dab.add
+                (
+                    [texture]()
                     {
-                        stbi_write_png
-                        (
-                            filepath.c_str(),
-                            texture->width(),
-                            texture->height(),
-                            nChannels,
-                            (const void*)data,
-                            nChannels * texture->width()
-                        );
-                    }
-                    else if (extension == ".jpg" or extension == ".jpeg")
-                    {
-                        stbi_write_jpg
-                        (
-                            filepath.c_str(),
-                            texture->width(),
-                            texture->height(),
-                            nChannels,
-                            (const void*)data,
-                            100
-                        );
-                    }
-                    else if (extension == ".bmp")
-                    {
-                        stbi_write_bmp
-                        (
-                            filepath.c_str(),
-                            texture->width(),
-                            texture->height(),
-                            nChannels,
-                            (const void*)data
-                        );
-                    }
-                    delete[] data;
-                },
-                [](){return Resource::fileDialog.validSelection();}
-            );
+                        if (!Resource::fileDialog.hasSelection()) // Cancelled
+                            return;
+                        auto filepath =
+                            Resource::fileDialog.selection().front();
+                        auto extension = Helpers::fileExtension(filepath);
+                        if (extension == ".ktx2")
+                        {
+                            auto fileData = std::vector<unsigned char>();
+                            std::string error;
+                            vir::encodeKtx2
+                            (
+                                *texture->native(),
+                                fileData,
+                                &error
+                            );
+                            Helpers::writeFile(filepath, fileData);
+                            return;
+                        }
+                        // Else can be managed via stbi. The data read back has
+                        // the texture's own number of channels (1, 2 or 4)
+                        unsigned char* data;
+                        texture->native()->readData(data, true);
+                        const int nChannels = int(texture->nChannels());
+                        stbi_flip_vertically_on_write(true);
+                        stbi_write_png_compression_level = 9;
+                        if (extension == ".png")
+                        {
+                            stbi_write_png
+                            (
+                                filepath.c_str(),
+                                texture->width(),
+                                texture->height(),
+                                nChannels,
+                                (const void*)data,
+                                nChannels * texture->width()
+                            );
+                        }
+                        else if (extension == ".jpg" or extension == ".jpeg")
+                        {
+                            stbi_write_jpg
+                            (
+                                filepath.c_str(),
+                                texture->width(),
+                                texture->height(),
+                                nChannels,
+                                (const void*)data,
+                                100
+                            );
+                        }
+                        else if (extension == ".bmp")
+                        {
+                            stbi_write_bmp
+                            (
+                                filepath.c_str(),
+                                texture->width(),
+                                texture->height(),
+                                nChannels,
+                                (const void*)data
+                            );
+                        }
+                        delete[] data;
+                    },
+                    [](){return !Resource::fileDialog.isOpen();}
+                );
+            }
         }
     }
 }
@@ -621,37 +634,44 @@ void Texture2DResource::renderReplaceButtonGui
         ImGui::BeginDisabled();
     if (ImGui::Button("Reload from file", {-1, 0}))
     {
-        Resource::fileDialog.runOpenFileDialog
+        if
         (
-            "Select an image",
-            {
-                "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
-                "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
-            },
-            "."
-        );
-        dab.add
-        (
-            [this, &resources]()
-            {
-                auto filepath =
-                    Resource::fileDialog.selection().front();
-                if (!set(filepath))
-                    return;
-                std::string name = Helpers::filename(filepath);
-                Helpers::enforceUniqueName
-                (
-                    name, 
-                    resources, 
-                    (Resource*)this
-                );
-                setName(name);
-            },
-            []() -> bool
-            {
-                return Resource::fileDialog.validSelection();
-            }
-        );
+            Resource::fileDialog.runOpenFileDialog
+            (
+                "Select an image",
+                {
+                    "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
+                    "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
+                },
+                "."
+            )
+        )
+        {
+            dab.add
+            (
+                [this, &resources]()
+                {
+                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                        return;
+                    auto filepath =
+                        Resource::fileDialog.selection().front();
+                    if (!set(filepath))
+                        return;
+                    std::string name = Helpers::filename(filepath);
+                    Helpers::enforceUniqueName
+                    (
+                        name, 
+                        resources, 
+                        (Resource*)this
+                    );
+                    setName(name);
+                },
+                []() -> bool
+                {
+                    return !Resource::fileDialog.isOpen();
+                }
+            );
+        }
     }
     if (clientResources_.size() > 0)
     {
@@ -927,37 +947,44 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
 {
     if (ImGui::Button("Reload from file", ImVec2(-1, 0)))
     {
-        Resource::fileDialog.runOpenFileDialog
+        if
         (
-            "Select a GIF",
-            {
-                "GIF files (.gif)",
-                "*.gif"
-            },
-            "."
-        );
-        dab.add
-        (
-            [this, &resources]()
-            {
-                auto filepath =
-                    Resource::fileDialog.selection().front();
-                if (!set(filepath))
-                    return;
-                std::string name = Helpers::filename(filepath);
-                Helpers::enforceUniqueName
-                (
-                    name,
-                    resources,
-                    (Resource*)this
-                );
-                setName(name);
-            },
-            []() -> bool
-            {
-                return Resource::fileDialog.validSelection();
-            }
-        );
+            Resource::fileDialog.runOpenFileDialog
+            (
+                "Select a GIF",
+                {
+                    "GIF files (.gif)",
+                    "*.gif"
+                },
+                "."
+            )
+        )
+        {
+            dab.add
+            (
+                [this, &resources]()
+                {
+                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                        return;
+                    auto filepath =
+                        Resource::fileDialog.selection().front();
+                    if (!set(filepath))
+                        return;
+                    std::string name = Helpers::filename(filepath);
+                    Helpers::enforceUniqueName
+                    (
+                        name,
+                        resources,
+                        (Resource*)this
+                    );
+                    setName(name);
+                },
+                []() -> bool
+                {
+                    return !Resource::fileDialog.isOpen();
+                }
+            );
+        }
     }
     // If this animation was created from Texture2D frames, these can be
     // edited, otherwise new ones have to be selected from scratch
@@ -1223,37 +1250,44 @@ void CubemapResource::renderReplaceButtonGui
 {
     if (ImGui::Button("Reload from file", ImVec2(-1, 0)))
     {
-        Resource::fileDialog.runOpenFileDialog
+        if
         (
-            "Select an unfolded cube (4:3), panorama (2:1) or KTX2 image",
-            {
-                "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
-                "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
-            },
-            "."
-        );
-        dab.add
-        (
-            [this, &resources]()
-            {
-                auto filepath =
-                    Resource::fileDialog.selection().front();
-                if (!set(filepath))
-                    return;
-                std::string name = Helpers::filename(filepath);
-                Helpers::enforceUniqueName
-                (
-                    name,
-                    resources,
-                    (Resource*)this
-                );
-                setName(name);
-            },
-            []() -> bool
-            {
-                return Resource::fileDialog.validSelection();
-            }
-        );
+            Resource::fileDialog.runOpenFileDialog
+            (
+                "Select an unfolded cube (4:3), panorama (2:1) or KTX2 image",
+                {
+                    "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
+                    "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
+                },
+                "."
+            )
+        )
+        {
+            dab.add
+            (
+                [this, &resources]()
+                {
+                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                        return;
+                    auto filepath =
+                        Resource::fileDialog.selection().front();
+                    if (!set(filepath))
+                        return;
+                    std::string name = Helpers::filename(filepath);
+                    Helpers::enforceUniqueName
+                    (
+                        name,
+                        resources,
+                        (Resource*)this
+                    );
+                    setName(name);
+                },
+                []() -> bool
+                {
+                    return !Resource::fileDialog.isOpen();
+                }
+            );
+        }
     }
     // If this cubemap was created from Texture2D faces, these can be edited
     // (i.e., they are pre-selected), otherwise new ones have to be selected

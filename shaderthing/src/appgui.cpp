@@ -3132,38 +3132,50 @@ void App::renderLoadResourceFromFileMenuItemGui
 {
     if (ImGui::MenuItem(text.c_str()))
     {
-        Resource::fileDialog.runOpenFileDialog(dialogTitle, dialogFilters, ".");
-        deferredActionBuffer.add
+        if
         (
-            [this]()
-            {
-                auto filepath = Resource::fileDialog.selection().front();
-                UPtr<Resource> resource = ResourceType::create(filepath);
-                if (!resource.valid())
+            Resource::fileDialog.runOpenFileDialog
+            (
+                dialogTitle,
+                dialogFilters,
+                "."
+            )
+        )
+        {
+            deferredActionBuffer.add
+            (
+                [this]()
                 {
-                    // TODO actual popup modal mechanism would be better
-                    StatusBar::queueTemporaryMessage(
-                        "Selected file is invalid or corrupted");
-                    return;
+                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                        return;
+                    auto filepath = Resource::fileDialog.selection().front();
+                    UPtr<Resource> resource = ResourceType::create(filepath);
+                    if (!resource.valid())
+                    {
+                        // TODO actual popup modal mechanism would be better
+                        StatusBar::queueTemporaryMessage(
+                            "Selected file is invalid or corrupted");
+                        return;
+                    }
+                    resources.push_back
+                    (
+                        std::move(resource)
+                    );
+                    std::string name = Helpers::filename(filepath);
+                    Helpers::enforceUniqueName
+                    (
+                        name, 
+                        resources, 
+                        resources.back().get()
+                    );
+                    resources.back()->setName(name);
+                },
+                []() -> bool
+                {
+                    return !Resource::fileDialog.isOpen();
                 }
-                resources.push_back
-                (
-                    std::move(resource)
-                );
-                std::string name = Helpers::filename(filepath);
-                Helpers::enforceUniqueName
-                (
-                    name, 
-                    resources, 
-                    resources.back().get()
-                );
-                resources.back()->setName(name);
-            },
-            []() -> bool
-            {
-                return Resource::fileDialog.validSelection();
-            }
-        );
+            );
+        }
     }
 }
 
@@ -3706,20 +3718,23 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
             filters = {"Image files (*.gif)", "*.gif"};
         else
             filters = {"Image files (*.png)", "*.png"};
-        fileDialog.runSaveFileDialog("Export graphics to file", filters);
-
-        // Will begin export once the output filepath for the export is provided
-        deferredActionBuffer.add
-        (
-            [this]()
-            {
-                beginExport();
-            },
-            [this]()
-            {
-                return fileDialog.validSelection();
-            }
-        );
+        if (fileDialog.runSaveFileDialog("Export graphics to file", filters))
+        {
+            // Will begin export once the output filepath for the export is
+            // provided
+            deferredActionBuffer.add
+            (
+                [this]()
+                {
+                    if (fileDialog.hasSelection())
+                        beginExport();
+                },
+                [this]()
+                {
+                    return !fileDialog.isOpen();
+                }
+            );
+        }
     }
     if (disableExportButton)
         ImGui::EndDisabled();

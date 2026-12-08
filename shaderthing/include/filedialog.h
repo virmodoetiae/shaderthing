@@ -45,8 +45,7 @@ private:
         SaveFile
     };
     bool                                  isOpen_       = false;
-    bool                                  isBlocking_   = false;
-    void*                                 nativeDialog_ = nullptr;
+    void*                               nativeDialog_ = nullptr;
     std::vector<std::string>              selection_;
     std::future<std::vector<std::string>> futureSelection_;
     std::thread                           thread_;
@@ -60,8 +59,12 @@ private:
     );
 public:
     static FileDialog instance;
-    ~FileDialog(); 
-    void runOpenFileDialog
+    ~FileDialog();
+    // Both run functions return false (and do nothing) if a non-blocking
+    // dialog is already open. Actions depending on the dialog's selection
+    // should be deferred until isOpen() returns false, and should then check
+    // hasSelection(), as the dialog might have been cancelled
+    bool runOpenFileDialog
     (
         const std::string&              title = "Open file",
         const std::vector<std::string>& filters = {"All files", "*"}, 
@@ -69,17 +72,19 @@ public:
         const bool                      multipleSelection = false,
         const bool                      blocking = true
     );
-    void runSaveFileDialog
+    bool runSaveFileDialog
     (
         const std::string&              title = "Save file",
         const std::vector<std::string>& filters = {"All files", "*"}, 
         const std::string&              defaultPath = ".",
         const bool                      blocking = true
     );
-    bool validSelection();
-    
+    // Polls the result of a non-blocking dialog. Returns false once the dialog
+    // has been closed, whether a selection was made or not (blocking dialogs
+    // are always closed by the time their run function returns)
+    bool isOpen();
+    bool hasSelection() const {return !selection_.empty();}
     void clearSelection() {selection_.clear();}
-    bool isOpen() const {return isOpen_;}
     const std::vector<std::string>& selection() const {return selection_;}
 };
     

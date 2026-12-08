@@ -1739,54 +1739,70 @@ void App::updateLayersDueToUniformDeletion(UPtr<Uniform>& uniform)
 
 void App::onLoadCallback()
 {
-    fileDialog.runOpenFileDialog
+    if
     (
-        "Open project",
-        {"ShaderThing file (*.stf)", "*.stf *.stf.bak"},
-        ".",
-        false
-    );
-    deferredActionBuffer.add
-    (
-        [this]()
-        {
-            auto filepath = fileDialog.selection().front();
-            project_.forceSaveAs = true;
-            loadFrom(filepath, false);
-            project_.filepath = // Trim .bak if applicable
+        fileDialog.runOpenFileDialog
+        (
+            "Open project",
+            {"ShaderThing file (*.stf)", "*.stf *.stf.bak"},
+            ".",
+            false
+        )
+    )
+    {
+        deferredActionBuffer.add
+        (
+            [this]()
+            {
+                if (!fileDialog.hasSelection()) // Cancelled
+                    return;
+                auto filepath = fileDialog.selection().front();
+                project_.forceSaveAs = true;
+                loadFrom(filepath, false);
+                project_.filepath = // Trim .bak if applicable
+                    (
+                        filepath.size() >= 4 && 
+                        filepath.substr(filepath.size() - 4) == ".bak"
+                    ) ? 
+                    filepath.substr(0, filepath.size() - 4) : 
+                    filepath;
+                project_.filename = Helpers::filename
                 (
-                    filepath.size() >= 4 && 
-                    filepath.substr(filepath.size() - 4) == ".bak"
-                ) ? 
-                filepath.substr(0, filepath.size() - 4) : 
-                filepath;
-            project_.filename = Helpers::filename
-            (
-                project_.filepath
-            );
-            fileDialog.clearSelection();
-        },
-        [this](){return fileDialog.validSelection();}
-    );
+                    project_.filepath
+                );
+                fileDialog.clearSelection();
+            },
+            [this](){return !fileDialog.isOpen();}
+        );
+    }
 }
 
 //----------------------------------------------------------------------------//
 
 void App::onSaveAsCallback()
 {
-    fileDialog.runSaveFileDialog
+    if
     (
-        "Save project",
-        {"ShaderThing file (*.stf)", "*.stf"},
-        project_.filepath.size() == 0 ? 
-        project_.filename.c_str() :
-        project_.filepath.c_str()
-    );
-    deferredActionBuffer.add
-    (
-        [this](){saveTo(fileDialog.selection().front());},
-        [this](){return fileDialog.validSelection();}
-    );
+        fileDialog.runSaveFileDialog
+        (
+            "Save project",
+            {"ShaderThing file (*.stf)", "*.stf"},
+            project_.filepath.size() == 0 ? 
+            project_.filename.c_str() :
+            project_.filepath.c_str()
+        )
+    )
+    {
+        deferredActionBuffer.add
+        (
+            [this]()
+            {
+                if (fileDialog.hasSelection())
+                    saveTo(fileDialog.selection().front());
+            },
+            [this](){return !fileDialog.isOpen();}
+        );
+    }
 }
 
 //----------------------------------------------------------------------------//

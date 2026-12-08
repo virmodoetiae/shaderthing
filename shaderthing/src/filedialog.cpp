@@ -104,21 +104,20 @@ auto FileDialog::dialogTask
 
 //----------------------------------------------------------------------------//
 
-void FileDialog::runOpenFileDialog
+bool FileDialog::runOpenFileDialog
 (
     const std::string& title,
-    const std::vector<std::string>& filters, 
+    const std::vector<std::string>& filters,
     const std::string& defaultPath,
     const bool multipleSelection,
     const bool blocking
 )
 {
     if (isOpen_)
-        return;
+        return false;
     selection_.clear();
-    isBlocking_ = blocking;
     auto opt = multipleSelection ? pfd::opt::multiselect : pfd::opt::none;
-    if (!isBlocking_)
+    if (!blocking)
     {
         isOpen_ = true;
         auto task = dialogTask(Type::OpenFile, title, filters, defaultPath, opt);
@@ -130,24 +129,24 @@ void FileDialog::runOpenFileDialog
         selection_ = pfd::open_file(title, defaultPath, filters, opt).result();
         isOpen_ = false;
     }
+    return true;
 }
 
 //----------------------------------------------------------------------------//
 
-void FileDialog::runSaveFileDialog
+bool FileDialog::runSaveFileDialog
 (
     const std::string& title,
-    const std::vector<std::string>& filters, 
+    const std::vector<std::string>& filters,
     const std::string& defaultPath,
     const bool blocking
 )
 {
     if (isOpen_)
-        return;
+        return false;
     selection_.clear();
-    isBlocking_ = blocking;
     auto opt = pfd::opt::none;
-    if (!isBlocking_)
+    if (!blocking)
     {
         isOpen_ = true;
         auto task = dialogTask(Type::SaveFile, title, filters, defaultPath, opt);
@@ -171,38 +170,37 @@ void FileDialog::runSaveFileDialog
         }
         isOpen_ = false;
     }
+    return true;
 }
 
 //----------------------------------------------------------------------------//
 
-bool FileDialog::validSelection()
+bool FileDialog::isOpen()
 {
-    if (!isBlocking_)
+    // Always false for blocking dialogs, which never set isOpen_
+    if (!isOpen_)
+        return false;
+    auto status = futureSelection_.wait_for(std::chrono::nanoseconds(0));
+    if (status != std::future_status::ready)
+        return true;
+    isOpen_ = false;
+    if (thread_.joinable())
+        thread_.join();
+    if (futureSelection_.valid())
     {
-        if (!isOpen_)
-            return false;
-        auto status = futureSelection_.wait_for(std::chrono::nanoseconds(0));
-        if (status != std::future_status::ready)
-            return false;
-        isOpen_ = false;
-        if (thread_.joinable())
-            thread_.join();
-        if (futureSelection_.valid()) 
+        try
         {
-            try 
-            {
-                selection_ = futureSelection_.get();
-            } 
-            catch(const std::exception& e) 
-            {
-                std::cerr 
-                    << "ShaderThing::FileDialog::validSelection(): "
-                    << e.what() << std::endl;
-                selection_.clear();
-            }
+            selection_ = futureSelection_.get();
+        }
+        catch(const std::exception& e)
+        {
+            std::cerr
+                << "ShaderThing::FileDialog::isOpen(): "
+                << e.what() << std::endl;
+            selection_.clear();
         }
     }
-    return selection_.size() > 0;
+    return false;
 }
 
 }
