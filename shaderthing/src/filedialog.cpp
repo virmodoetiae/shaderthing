@@ -25,14 +25,31 @@
 namespace ShaderThing
 {
 
-// Static instance for ease of usage
-FileDialog FileDialog::instance;
+FileDialog& FileDialog::instance()
+{
+    static FileDialog instance;
+    return instance;
+}
 
 //----------------------------------------------------------------------------//
 
 FileDialog::~FileDialog()
 {
-    if (thread_.joinable())
+    if (!thread_.joinable())
+        return;
+    // A dialog still open on program exit cannot be closed programmatically
+    // (pfd's kill() does not work for file dialogs), and joining its thread
+    // would keep the process alive until the user closes the dialog. Hence, the
+    // thread is detached, and the dialog is terminated together with the
+    // process
+    if
+    (
+        isOpen_ &&
+        futureSelection_.wait_for(std::chrono::nanoseconds(0)) !=
+        std::future_status::ready
+    )
+        thread_.detach();
+    else
         thread_.join();
 }
 
@@ -109,26 +126,17 @@ bool FileDialog::runOpenFileDialog
     const std::string& title,
     const std::vector<std::string>& filters,
     const std::string& defaultPath,
-    const bool multipleSelection,
-    const bool blocking
+    const bool multipleSelection
 )
 {
     if (isOpen_)
         return false;
     selection_.clear();
     auto opt = multipleSelection ? pfd::opt::multiselect : pfd::opt::none;
-    if (!blocking)
-    {
-        isOpen_ = true;
-        auto task = dialogTask(Type::OpenFile, title, filters, defaultPath, opt);
-        futureSelection_ = task.get_future();
-        thread_ = std::thread(std::move(task));
-    }
-    else
-    {
-        selection_ = pfd::open_file(title, defaultPath, filters, opt).result();
-        isOpen_ = false;
-    }
+    isOpen_ = true;
+    auto task = dialogTask(Type::OpenFile, title, filters, defaultPath, opt);
+    futureSelection_ = task.get_future();
+    thread_ = std::thread(std::move(task));
     return true;
 }
 
@@ -138,38 +146,17 @@ bool FileDialog::runSaveFileDialog
 (
     const std::string& title,
     const std::vector<std::string>& filters,
-    const std::string& defaultPath,
-    const bool blocking
+    const std::string& defaultPath
 )
 {
     if (isOpen_)
         return false;
     selection_.clear();
     auto opt = pfd::opt::none;
-    if (!blocking)
-    {
-        isOpen_ = true;
-        auto task = dialogTask(Type::SaveFile, title, filters, defaultPath, opt);
-        futureSelection_ = task.get_future();
-        thread_ = std::thread(std::move(task));
-    }
-    else
-    {
-        auto result = pfd::save_file(title, defaultPath, filters, opt).result();
-        if (result.size() > 0)
-        {
-            // Auto try add file extension if not present in selection
-            auto fileExtension = Helpers::fileExtension(result);
-            if (fileExtension.size() < 2 && filters.size() > 1)
-            {
-                fileExtension = Helpers::fileExtension(filters.at(1));
-                if (fileExtension.size() > 1)
-                    result += fileExtension;
-            }
-            selection_.emplace_back(result);
-        }
-        isOpen_ = false;
-    }
+    isOpen_ = true;
+    auto task = dialogTask(Type::SaveFile, title, filters, defaultPath, opt);
+    futureSelection_ = task.get_future();
+    thread_ = std::thread(std::move(task));
     return true;
 }
 
@@ -177,7 +164,6 @@ bool FileDialog::runSaveFileDialog
 
 bool FileDialog::isOpen()
 {
-    // Always false for blocking dialogs, which never set isOpen_
     if (!isOpen_)
         return false;
     auto status = futureSelection_.wait_for(std::chrono::nanoseconds(0));

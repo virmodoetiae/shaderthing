@@ -20,6 +20,7 @@
 #include "shaderthing/include/app.h"
 #include "shaderthing/include/bytedata.h"
 #include "shaderthing/include/eventmanager.h"
+#include "shaderthing/include/filedialog.h"
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
@@ -119,6 +120,11 @@ void App::initialize()
     scaleColor(ImGuiCol_Tab, .8);
     scaleColor(ImGuiCol_TabActive, 1.05);
     scaleColor(ImGuiCol_TabHovered, 1.05);
+    // ImGui's own modal dimming is disabled, as it is applied to all viewports,
+    // including the main window, where it would accumulate when tiled
+    // rendering is enabled. Modals dim their parent windows only instead, via
+    // Helpers::dimPopupParentWindow
+    ImGui::GetStyle().Colors[ImGuiCol_ModalWindowDimBg].w = 0.f;
     
     // Font setup
     auto& font = font_;
@@ -158,6 +164,16 @@ void App::initialize()
             baseFontSize,
             &font.imFontConfig,
             io.Fonts->GetGlyphRangesGreek()
+        );
+        // Additional symbols (less/greater than or equal to)
+        static const ImWchar symbolRanges[] = {0x2264, 0x2265, 0};
+        io.Fonts->AddFontFromMemoryCompressedTTF
+        (
+            (void*)ByteData::Font::CousineRegularData, 
+            ByteData::Font::CousineRegularSize,
+            baseFontSize,
+            &font.imFontConfig,
+            symbolRanges
         );
 
         // Font icons from FontAwesome5 (free)
@@ -464,8 +480,8 @@ void App::beginExport()
 {
     // Setup app state to begin performing an export
     auto& es = exportState;
-    es.outputFilepath = fileDialog.selection().front();
-    fileDialog.clearSelection();
+    es.outputFilepath = FileDialog::instance().selection().front();
+    FileDialog::instance().clearSelection();
     es.isActive = true;
     es.frameIndex = 0;
     if (es.type != ExportType::Image)
@@ -1780,12 +1796,11 @@ void App::onLoadCallback()
 {
     if
     (
-        fileDialog.runOpenFileDialog
+        FileDialog::instance().runOpenFileDialog
         (
             "Open project",
             {"ShaderThing file (*.stf)", "*.stf *.stf.bak"},
-            ".",
-            false
+            "."
         )
     )
     {
@@ -1793,10 +1808,10 @@ void App::onLoadCallback()
         (
             [this]()
             {
-                if (!fileDialog.hasSelection()) // Cancelled
+                if (!FileDialog::instance().hasSelection()) // Cancelled
                     return;
-                auto filepath = fileDialog.selection().front();
-                fileDialog.clearSelection();
+                auto filepath = FileDialog::instance().selection().front();
+                FileDialog::instance().clearSelection();
                 // On failure, the current project (and its filepath, used by
                 // auto-saving) is left untouched
                 if (!loadFrom(filepath, false))
@@ -1827,7 +1842,7 @@ void App::onLoadCallback()
                     "ShaderThing - " + project_.filename
                 );
             },
-            [this](){return !fileDialog.isOpen();}
+            [this](){return !FileDialog::instance().isOpen();}
         );
     }
 }
@@ -1838,7 +1853,7 @@ void App::onSaveAsCallback()
 {
     if
     (
-        fileDialog.runSaveFileDialog
+        FileDialog::instance().runSaveFileDialog
         (
             "Save project",
             {"ShaderThing file (*.stf)", "*.stf"},
@@ -1852,10 +1867,10 @@ void App::onSaveAsCallback()
         (
             [this]()
             {
-                if (!fileDialog.hasSelection()) // Cancelled
+                if (!FileDialog::instance().hasSelection()) // Cancelled
                     return;
-                auto filepath = fileDialog.selection().front();
-                fileDialog.clearSelection();
+                auto filepath = FileDialog::instance().selection().front();
+                FileDialog::instance().clearSelection();
                 if (!saveTo(filepath))
                     return;
                 // Further saves (and auto-saves) go to the new file
@@ -1866,7 +1881,7 @@ void App::onSaveAsCallback()
                     "ShaderThing - " + project_.filename
                 );
             },
-            [this](){return !fileDialog.isOpen();}
+            [this](){return !FileDialog::instance().isOpen();}
         );
     }
 }

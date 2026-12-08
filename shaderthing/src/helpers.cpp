@@ -254,8 +254,8 @@ const char* autoRescaleMemoryValue(double& value)
         {3, "GiB"}, 
         {4, "TiB"},
         {5, "PiB"},
-        {5, "EiB"},
-        {6, "ZiB"}
+        {6, "EiB"},
+        {7, "ZiB"}
     };
     return uom.at(k);
 }
@@ -269,6 +269,80 @@ std::string format(float value, unsigned int precision)
     if (out > 0 && (size_t)out < sizeof(buffer))
         return std::string(buffer);
     return "";
+}
+
+//----------------------------------------------------------------------------//
+
+void dimPopupParentWindow(const ImVec4& color)
+{
+    ImGuiWindow* popup = ImGui::GetCurrentWindow();
+    if (popup == nullptr || !(popup->Flags & ImGuiWindowFlags_Popup))
+        return;
+    ImGuiWindow* target = popup->ParentWindow;
+    while
+    (
+        target != nullptr &&
+        (
+            target->Flags & 
+            (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup)
+        )
+    )
+        target = target->ParentWindow;
+    if (target == nullptr)
+        return;
+    const ImRect rect = 
+        target->DockIsActive && target->DockNode != nullptr ?
+        target->DockNode->Rect() : 
+        target->Rect();
+    // Same fade-in as ImGui's own modal dimming: GImGui->DimBgRatio is still
+    // updated by ImGui every frame (from 0 to 1 in ~1/6 s while a modal is
+    // open), regardless of the ImGuiCol_ModalWindowDimBg alpha being zero
+    const ImU32 col = ImGui::GetColorU32
+    (
+        ImVec4(color.x, color.y, color.z, color.w*GImGui->DimBgRatio)
+    );
+    if ((col & IM_COL32_A_MASK) == 0)
+        return;
+
+    // If the popup is not in the same viewport (i.e., platform window) as the
+    // target window, the latter can simply be dimmed via the foreground draw
+    // list of its own viewport, as the popup is not there to be covered
+    if (popup->Viewport != target->Viewport)
+    {
+        ImDrawList* drawList = ImGui::GetForegroundDrawList(target->Viewport);
+        drawList->PushClipRect(rect.Min, rect.Max, false);
+        drawList->AddRectFilled(rect.Min, rect.Max, col);
+        drawList->PopClipRect();
+        return;
+    }
+
+    // Otherwise, same approach as ImGui's own
+    // RenderDimmedBackgroundBehindWindow: the dimming rectangle is drawn on the
+    // popup's own draw list, in a draw command of its own, which is then moved
+    // to the front of the draw list, so that it is rendered before (i.e.,
+    // behind) the popup background and contents, but after (i.e., on top of)
+    // the target window and all of its child windows
+    ImDrawList* drawList = popup->DrawList;
+    if (drawList->CmdBuffer.Size == 0)
+        drawList->AddDrawCmd();
+    drawList->PushClipRect(rect.Min, rect.Max, false);
+    // PushClipRect does not guarantee a new draw command: if the last command
+    // is empty (as it is right after Begin) and the previous one has the same
+    // clip rect (e.g., the popup's decorations, clipped to the viewport rect,
+    // which coincides with the target window rect when the latter fills its
+    // own platform window), the two are merged and the dimming rectangle would
+    // be appended to the popup's decorations. Hence, a new command is forced
+    if (drawList->CmdBuffer.back().ElemCount != 0)
+        drawList->AddDrawCmd();
+    drawList->AddRectFilled(rect.Min, rect.Max, col);
+    ImDrawCmd cmd = drawList->CmdBuffer.back();
+    IM_ASSERT(cmd.ElemCount == 6);
+    drawList->CmdBuffer.pop_back();
+    drawList->CmdBuffer.push_front(cmd);
+    // A new command is needed, as CmdBuffer.back().IdxOffset would not be
+    // correct if any further primitives were appended to the same command
+    drawList->AddDrawCmd();
+    drawList->PopClipRect();
 }
 
 //----------------------------------------------------------------------------//
@@ -371,7 +445,7 @@ void renderTextureMemoryEstimateGui
         // Mip maps occupy a theoretical maximum of an additional 
         // 1/8 + 1/64 + 1/512 + 1/4096 + 1/... = 1/7 of the memory
         // occupied by the base level of a 3D texture, while for
-        // 2D textures this is 1/4 + 1/16 + 1/32 + ... = 1/3 of the
+        // 2D textures this is 1/4 + 1/16 + 1/64 + ... = 1/3 of the
         // memory occupied by the base level
         double mipmapsMemory = 
             std::floor(requiredMemory/memoryPerPixel/(is2D?3:7))*memoryPerPixel;

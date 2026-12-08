@@ -212,6 +212,9 @@ private:
     std::set<HWND> m_windows;
     std::condition_variable m_cond;
     std::mutex m_mutex;
+    // Set (under m_mutex) by the async thread once m_tid and m_windows are
+    // initialized - virmodoetiae
+    bool m_started = false;
     DWORD m_tid;
 #elif __EMSCRIPTEN__ || __NX__
     // FIXME: do something
@@ -761,13 +764,22 @@ void internal::executor::start_func(std::function<std::string(int *)> const &fun
         // Save our thread id so that the caller can cancel us
         m_tid = GetCurrentThreadId();
         EnumWindows(&enum_windows_callback, (LPARAM)this);
+        // Signalled under the mutex and waited for with a predicate, else the
+        // notification could be lost if sent before the caller starts waiting
+        // (blocking the caller forever), and the caller could be woken up
+        // spuriously before m_tid is set - virmodoetiae
+        {
+            std::lock_guard<std::mutex> startedLock(m_mutex);
+            m_started = true;
+        }
         m_cond.notify_all();
         return fun(&(m_exit_code));
     };
 
     std::unique_lock<std::mutex> lock(m_mutex);
+    m_started = false;
     m_future = std::async(std::launch::async, trampoline);
-    m_cond.wait(lock);
+    m_cond.wait(lock, [this]{ return m_started; });
     m_running = true;
 }
 

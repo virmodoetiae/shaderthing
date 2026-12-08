@@ -1579,7 +1579,18 @@ void TextEditor::renderGui
         buf
     );
 
-    StatusBar::renderGui(false);
+    // Messages are rendered on the same line, but must not overlap with the
+    // cursor coordinates
+    StatusBar::renderGui
+    (
+        false,
+        std::max
+        (
+            ImGui::GetContentRegionAvail().x - lineNoWidth -
+            ImGui::GetFontSize(),
+            1.f
+        )
+    );
 
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();

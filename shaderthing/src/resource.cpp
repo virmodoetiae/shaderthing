@@ -17,7 +17,6 @@
 #include "vir/include/vgraphics/vmisc/vktx2.h"
 
 #include "shaderthing/include/app.h"
-#include "shaderthing/include/filedialog.h"
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
@@ -37,8 +36,6 @@ const std::map<Resource::Type, const char*> Resource::typeToName =
 };
 
 Resource::GUI Resource::gui = {};
-
-FileDialog Resource::fileDialog = FileDialog();
 
 UPtr<vir::Shader> CubemapResource::Preview::shader;
 

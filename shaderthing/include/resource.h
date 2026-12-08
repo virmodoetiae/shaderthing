@@ -32,7 +32,6 @@ typedef vir::TextureBuffer::ImageBindMode  ImageBindMode;
 typedef vir::TextureBuffer::DataType       DataType;
 
 class DeferredActionBuffer;
-class FileDialog;
 class Layer;
 class ObjectIO;
 class Uniform;
@@ -163,8 +162,6 @@ public:
     virtual void           updateMipmap() = 0;
 
     static const std::map<Resource::Type, const char*> typeToName;
-
-    static FileDialog fileDialog;
 
     // GUI ---------------------------------------------------------------------
 

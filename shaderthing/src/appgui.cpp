@@ -25,6 +25,7 @@
 #include "shaderthing/include/coderepository.h"
 #include "shaderthing/include/bytedata.h"
 #include "shaderthing/include/examples.h"
+#include "shaderthing/include/filedialog.h"
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/resource.h"
@@ -83,9 +84,68 @@ void App::renderControlPanelGui()
     renderMenuBarGui();
     renderLayersTabBarGui();
 
+    // Rendered last, so that the GUI is blocked starting from the same frame
+    // in which a file dialog is opened. Rendered from within the control panel
+    // so that it is part of the control panel's own platform window (see
+    // renderFileDialogPopupGui)
+    renderFileDialogPopupGui();
+
     ImGui::End();
-    
+
     vir::ImGuiRenderer::render();
+}
+
+//----------------------------------------------------------------------------//
+
+void App::renderFileDialogPopupGui()
+{
+    // File dialogs are non-blocking, so, while one is open, this modal popup
+    // blocks any interaction with the GUI instead (rendering continues
+    // normally). This way, nothing that the deferred action of the dialog
+    // depends on (e.g., the resource being reloaded from file) can be changed
+    // or deleted until the dialog is closed and the action is executed. Note
+    // that opening this popup closes any other open popups and menus
+    static const char* popupName = "File dialog##fileDialogPopup";
+    const bool isFileDialogOpen = FileDialog::instance().isOpen();
+    if (isFileDialogOpen && !ImGui::IsPopupOpen(popupName))
+        ImGui::OpenPopup(popupName);
+    // Centered on, and forced into the viewport (i.e., the platform window) of,
+    // the current window (the control panel). Otherwise, the popup might be
+    // given a platform window of its own (e.g., if the control panel is not
+    // docked within the main window), which stays on top of the file dialog
+    ImGui::SetNextWindowPos
+    (
+        ImVec2
+        (
+            ImGui::GetWindowPos().x + .5f*ImGui::GetWindowWidth(),
+            ImGui::GetWindowPos().y + .5f*ImGui::GetWindowHeight()
+        ),
+        ImGuiCond_Always,
+        ImVec2(.5f, .5f)
+    );
+    ImGui::SetNextWindowViewport(ImGui::GetWindowViewport()->ID);
+    if
+    (
+        ImGui::BeginPopupModal
+        (
+            popupName,
+            nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize |
+            ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings
+        )
+    )
+    {
+        Helpers::dimPopupParentWindow();
+        ImGui::Text("Waiting for the file dialog to be closed...");
+        ImGui::TextDisabled
+        (
+            "(if not visible, the dialog might be behind this window)"
+        );
+        if (!isFileDialogOpen)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 //----------------------------------------------------------------------------//
@@ -93,19 +153,42 @@ void App::renderControlPanelGui()
 void App::renderMenuBarGui()
 {
     bool windowIconified = vir::Window::instance()->iconified();
+    // Project-level actions would interfere with an ongoing export (e.g., by
+    // resetting the export state, or by saving the temporary export state of
+    // the project)
+    bool canRunProjectActions = !exportState.isActive;
+    bool canCreateOrLoad = canRunProjectActions && !windowIconified;
     bool newProjectConfirmation = false;
     bool shadersRequireRecompilation = false;
     if (ImGui::BeginMenuBar())
     {
         if (ImGui::BeginMenu("Project"))
         {
-            if (ImGui::MenuItem("New", "Ctrl+N", nullptr, !windowIconified))
+            if (ImGui::MenuItem("New", "Ctrl+N", nullptr, canCreateOrLoad))
                 newProjectConfirmation = true;
-            if (ImGui::MenuItem("Load", "Ctrl+O", nullptr, !windowIconified))
+            if (ImGui::MenuItem("Load", "Ctrl+O", nullptr, canCreateOrLoad))
                 onLoadCallback();
-            if (ImGui::MenuItem("Save", "Ctrl+S"))
+            if
+            (
+                ImGui::MenuItem
+                (
+                    "Save",
+                    "Ctrl+S",
+                    nullptr,
+                    canRunProjectActions
+                )
+            )
                 onSaveCallback();
-            if (ImGui::MenuItem("Save as", "Ctrl+Shift+S"))
+            if
+            (
+                ImGui::MenuItem
+                (
+                    "Save as",
+                    "Ctrl+Shift+S",
+                    nullptr,
+                    canRunProjectActions
+                )
+            )
                 onSaveAsCallback();
             ImGui::Separator();
             if (ImGui::BeginMenu("Export"))
@@ -161,16 +244,29 @@ void App::renderMenuBarGui()
     if (CodeRepository::isDetachedFromMenu)
         CodeRepository::renderGui();
     
-    if (Helpers::isCtrlKeyPressed(ImGuiKey_R)) // Ctrl+R
-        restartRendering();
-    else if (Helpers::isCtrlKeyPressed(ImGuiKey_N) && !windowIconified)
-        newProjectConfirmation = true;
-    else if (Helpers::isCtrlKeyPressed(ImGuiKey_O) && !windowIconified)
-        onLoadCallback();
-    else if (Helpers::isCtrlShiftKeyPressed(ImGuiKey_S))
-        onSaveAsCallback();
-    else if (Helpers::isCtrlKeyPressed(ImGuiKey_S))
-        onSaveCallback();
+    // Shortcuts are disabled while a file dialog is open, just like the rest of
+    // the GUI (see renderFileDialogPopupGui)
+    if (!FileDialog::instance().isOpen())
+    {
+        if (Helpers::isCtrlKeyPressed(ImGuiKey_R)) // Ctrl+R
+            restartRendering();
+        else if (Helpers::isCtrlKeyPressed(ImGuiKey_N) && canCreateOrLoad)
+            newProjectConfirmation = true;
+        else if (Helpers::isCtrlKeyPressed(ImGuiKey_O) && canCreateOrLoad)
+            onLoadCallback();
+        else if
+        (
+            Helpers::isCtrlShiftKeyPressed(ImGuiKey_S) &&
+            canRunProjectActions
+        )
+            onSaveAsCallback();
+        else if
+        (
+            Helpers::isCtrlKeyPressed(ImGuiKey_S) &&
+            canRunProjectActions
+        )
+            onSaveCallback();
+    }
 
     if (shadersRequireRecompilation)
         deferredActionBuffer.add
@@ -190,6 +286,7 @@ void App::renderMenuBarGui()
         )
     )
     {
+        Helpers::dimPopupParentWindow();
         ImGui::Text("Are you sure you want to start a new project?");
         ImGui::Text("Any unsaved edits to the current project will be lost!");
         if (ImGui::Button("Confirm"))
@@ -630,7 +727,8 @@ project has been manually saved for the first time)"
 
 void App::renderExamplesMenuGui()
 {
-    if (ImGui::BeginMenu("Examples"))
+    // Loading an example would interfere with an ongoing export
+    if (ImGui::BeginMenu("Examples", !exportState.isActive))
     {
         bool loadExampleConfirmation = false;
         static const std::string* preSelection = nullptr;
@@ -714,6 +812,7 @@ purposes or as starting points for other projects)"
             )
         )
         {
+            Helpers::dimPopupParentWindow();
             ImGui::Text("Are you sure you want to load the selected project?");
             ImGui::Text("Any unsaved edits to the current project will be lost!");
             if (ImGui::Button("Confirm"))
@@ -1088,6 +1187,7 @@ void App::renderLayersTabBarGui()
                 )
             )
             {
+                Helpers::dimPopupParentWindow();
                 ImGui::Text
                 (
                     "Are you sure you want to delete '%s'?", 
@@ -1196,7 +1296,13 @@ void App::renderUniformsTabGui(Layer* layer)
     auto& su = *(sharedUniforms);
 
     std::string uniformFrameName = "##uniformsFrame"+std::to_string(layer->id);
-    ImGui::BeginChild(uniformFrameName.c_str(), ImVec2(-1, -1), false);
+    // Leaves room for the status bar below
+    ImGui::BeginChild
+    (
+        uniformFrameName.c_str(),
+        ImVec2(-1, -StatusBar::height()),
+        false
+    );
 
     int nColumns = 5;
     static auto tableColumnSetup = []()
@@ -1298,12 +1404,6 @@ void App::renderUniformsTabGui(Layer* layer)
     
     ImGui::EndChild();
 
-    ImGui::SetCursorPosY
-    (
-        ImGui::GetCursorPosY()+
-        ImGui::GetContentRegionAvail().y-
-        ImGui::GetTextLineHeightWithSpacing()
-    );
     StatusBar::renderGui();
 }
 
@@ -3140,7 +3240,7 @@ void App::renderLoadResourceFromFileMenuItemGui
     {
         if
         (
-            Resource::fileDialog.runOpenFileDialog
+            FileDialog::instance().runOpenFileDialog
             (
                 dialogTitle,
                 dialogFilters,
@@ -3152,9 +3252,9 @@ void App::renderLoadResourceFromFileMenuItemGui
             (
                 [this]()
                 {
-                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                    if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
-                    auto filepath = Resource::fileDialog.selection().front();
+                    auto filepath = FileDialog::instance().selection().front();
                     UPtr<Resource> resource = ResourceType::create(filepath);
                     if (!resource.valid())
                     {
@@ -3178,7 +3278,7 @@ void App::renderLoadResourceFromFileMenuItemGui
                 },
                 []() -> bool
                 {
-                    return !Resource::fileDialog.isOpen();
+                    return !FileDialog::instance().isOpen();
                 }
             );
         }
@@ -3733,7 +3833,14 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
             filters = {"Image files (*.gif)", "*.gif"};
         else
             filters = {"Image files (*.png)", "*.png"};
-        if (fileDialog.runSaveFileDialog("Export graphics to file", filters))
+        if
+        (
+            FileDialog::instance().runSaveFileDialog
+            (
+                "Export graphics to file",
+                filters
+            )
+        )
         {
             // Will begin export once the output filepath for the export is
             // provided
@@ -3741,12 +3848,12 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
             (
                 [this]()
                 {
-                    if (fileDialog.hasSelection())
+                    if (FileDialog::instance().hasSelection())
                         beginExport();
                 },
                 [this]()
                 {
-                    return !fileDialog.isOpen();
+                    return !FileDialog::instance().isOpen();
                 }
             );
         }

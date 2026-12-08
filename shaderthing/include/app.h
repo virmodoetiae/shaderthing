@@ -21,7 +21,6 @@
 #include "thirdparty/imgui/imgui.h"
 
 #include "shaderthing/include/deferredactionbuffer.h"
-#include "shaderthing/include/filedialog.h"
 #include "shaderthing/include/typedefs.h"
 
 namespace ShaderThing
@@ -148,7 +147,6 @@ private:
     Project              project_;
 public:
     DeferredActionBuffer deferredActionBuffer;
-    FileDialog           fileDialog;
     RenderState          renderState;
     ExportState          exportState;
     UPtr<SharedStorage>  sharedStorage;
@@ -256,6 +254,8 @@ public:
     void renderControlPanelGui();
 
     void renderMenuBarGui();
+
+    void renderFileDialogPopupGui();
 
     // Menu bar entries
 

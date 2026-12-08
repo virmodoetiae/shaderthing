@@ -451,7 +451,7 @@ void Resource::renderSettingsGui
         {
             if
             (
-                Resource::fileDialog.runSaveFileDialog
+                FileDialog::instance().runSaveFileDialog
                 (
                     "Save image to",
                     {
@@ -465,10 +465,10 @@ void Resource::renderSettingsGui
                 (
                     [texture]()
                     {
-                        if (!Resource::fileDialog.hasSelection()) // Cancelled
+                        if (!FileDialog::instance().hasSelection()) // Cancelled
                             return;
                         auto filepath =
-                            Resource::fileDialog.selection().front();
+                            FileDialog::instance().selection().front();
                         auto extension = Helpers::fileExtension(filepath);
                         if (extension == ".ktx2")
                         {
@@ -527,7 +527,7 @@ void Resource::renderSettingsGui
                         }
                         delete[] data;
                     },
-                    [](){return !Resource::fileDialog.isOpen();}
+                    [](){return !FileDialog::instance().isOpen();}
                 );
             }
         }
@@ -577,9 +577,16 @@ void TextureNDResource<T>::renderResizeOrReformatGui()
         edg_.reset(*this);
     renderEditorGui(edg_, 20);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("VRAM footprint      ");
+    ImGui::Text("VRAM footprint ≤    ");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("VRAM memory occupied by this texture");
+        ImGui::SetTooltip
+        (
+R"(Estimated VRAM occupied by this texture, 
+including mipmaps. The actual footprint 
+may differ, e.g., RGB formats are often 
+stored as RGBA by the GPU driver, while 
+mipmaps may not have been generated yet)"
+        );
     ImGui::SameLine();
     double footprint = this->maxMemoryFootprint();
     auto uom = Helpers::autoRescaleMemoryValue(footprint);
@@ -617,7 +624,7 @@ as a side effect, proceed with care!)"
         (
             edg_.nPixels(), 
             edg_.internalFormat, 
-            true
+            !std::is_same<T, vir::TextureBuffer3D>::value
         );
     ImGui::EndDisabled();
 }
@@ -636,7 +643,7 @@ void Texture2DResource::renderReplaceButtonGui
     {
         if
         (
-            Resource::fileDialog.runOpenFileDialog
+            FileDialog::instance().runOpenFileDialog
             (
                 "Select an image",
                 {
@@ -651,10 +658,10 @@ void Texture2DResource::renderReplaceButtonGui
             (
                 [this, &resources]()
                 {
-                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                    if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
                     auto filepath =
-                        Resource::fileDialog.selection().front();
+                        FileDialog::instance().selection().front();
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
@@ -668,7 +675,7 @@ void Texture2DResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !Resource::fileDialog.isOpen();
+                    return !FileDialog::instance().isOpen();
                 }
             );
         }
@@ -949,7 +956,7 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
     {
         if
         (
-            Resource::fileDialog.runOpenFileDialog
+            FileDialog::instance().runOpenFileDialog
             (
                 "Select a GIF",
                 {
@@ -964,10 +971,10 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
             (
                 [this, &resources]()
                 {
-                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                    if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
                     auto filepath =
-                        Resource::fileDialog.selection().front();
+                        FileDialog::instance().selection().front();
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
@@ -981,17 +988,15 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !Resource::fileDialog.isOpen();
+                    return !FileDialog::instance().isOpen();
                 }
             );
         }
     }
-    // If this animation was created from Texture2D frames, these can be
-    // edited, otherwise new ones have to be selected from scratch
-    bool isCreatedFromFrames = unmanagedFrames_.size() > 0;
-    const char* editLabel =
-        isCreatedFromFrames ? "Edit" : "Reload from resources";
-    if (ImGui::Button(editLabel, ImVec2(-1, 0)))
+    // If this animation was created from Texture2D frames, these are
+    // pre-selected in the editor, otherwise new ones have to be selected from
+    // scratch
+    if (ImGui::Button("Reload from resources", ImVec2(-1, 0)))
     {
         ImGui::OpenPopup("##editAnimationPopup");
         editorGuiData_.frameResolution = {0u, 0u};
@@ -1005,7 +1010,15 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
     }
     if (ImGui::BeginPopup("##editAnimationPopup"))
     {
-        if (renderEditorButtonGui(editorGuiData_, resources, editLabel))
+        if
+        (
+            renderEditorButtonGui
+            (
+                editorGuiData_,
+                resources,
+                "Reload from resources"
+            )
+        )
         {
             dab.add
             (
@@ -1252,7 +1265,7 @@ void CubemapResource::renderReplaceButtonGui
     {
         if
         (
-            Resource::fileDialog.runOpenFileDialog
+            FileDialog::instance().runOpenFileDialog
             (
                 "Select an unfolded cube (4:3), panorama (2:1) or KTX2 image",
                 {
@@ -1267,10 +1280,10 @@ void CubemapResource::renderReplaceButtonGui
             (
                 [this, &resources]()
                 {
-                    if (!Resource::fileDialog.hasSelection()) // Cancelled
+                    if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
                     auto filepath =
-                        Resource::fileDialog.selection().front();
+                        FileDialog::instance().selection().front();
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
@@ -1284,17 +1297,15 @@ void CubemapResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !Resource::fileDialog.isOpen();
+                    return !FileDialog::instance().isOpen();
                 }
             );
         }
     }
-    // If this cubemap was created from Texture2D faces, these can be edited
-    // (i.e., they are pre-selected), otherwise new ones have to be selected
-    // from scratch
-    const char* editLabel =
-        isCreatedFromFaces_ ? "Edit" : "Reload from resources";
-    if (ImGui::Button(editLabel, ImVec2(-1, 0)))
+    // If this cubemap was created from Texture2D faces, these are
+    // pre-selected in the editor, otherwise new ones have to be selected from
+    // scratch
+    if (ImGui::Button("Reload from resources", ImVec2(-1, 0)))
     {
         ImGui::OpenPopup("##editCubemapPopup");
         editorGuiData_ = {};
@@ -1315,7 +1326,15 @@ void CubemapResource::renderReplaceButtonGui
     }
     if (ImGui::BeginPopup("##editCubemapPopup"))
     {
-        if (renderEditorButtonGui(editorGuiData_, resources, editLabel))
+        if
+        (
+            renderEditorButtonGui
+            (
+                editorGuiData_,
+                resources,
+                "Reload from resources"
+            )
+        )
         {
             dab.add
             (
@@ -1405,7 +1424,7 @@ contents" option in their settings))");
     (
         egd.nPixels(),
         egd.internalFormat,
-        true
+        false
     );
     return result;
 }

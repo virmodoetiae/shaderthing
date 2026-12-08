@@ -84,6 +84,17 @@ void oneLineColorfulText
     const std::vector<std::pair<char, ImVec4>>& colors = {}
 );
 
+// To be called from within a popup (e.g., right after a successful
+// ImGui::BeginPopupModal): dims the window from which the popup was opened
+// (i.e., the first non-child, non-popup ancestor of the popup, including its
+// title/menu bars, or its whole dock node if docked), drawing behind the popup
+// itself. Meant as a replacement for ImGui's own modal dimming, which is
+// disabled (see App::initialize) as it is applied to all viewports, including
+// the main window, where it accumulates frame after frame when tiled rendering
+// is enabled (the main window buffer is only swapped once all tiles have been
+// rendered, while the GUI is drawn into it every frame)
+void dimPopupParentWindow(const ImVec4& color = ImVec4(.8f, .8f, .8f, .35f));
+
 //float parseComputeArrayExpression(const std::string& expression, float* array);
 
 // Get the format string of a numeric value type such that:

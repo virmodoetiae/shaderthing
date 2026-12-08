@@ -16,6 +16,7 @@
 #include "shaderthing/include/postprocess.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
+#include "shaderthing/include/helpers.h"
 
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
 #include "thirdparty/icons/IconsFontAwesome5.h"
@@ -185,7 +186,12 @@ void QuantizationPostProcess::renderGui()
                 QuantizationPostProcess::userPalettes_.size();
             unsigned int nDefaultPalettes = 
                 QuantizationPostProcess::defaultPalettes_.size();
+            // Each palette entry (delete button, selectable and color
+            // swatches) is given its own ID scope, within a separate scope for
+            // user and built-in palettes, so that no ID conflicts arise
+            // between swatches, or between same-named palettes
             ImGui::SeparatorText("User palettes");
+            ImGui::PushID("##userPalettes");
             for (auto i=0u; i<nUserPalettes; i++)
             {
                 auto& palette = QuantizationPostProcess::userPalettes_[i];
@@ -224,7 +230,6 @@ void QuantizationPostProcess::renderGui()
                         deletePaletteTimer = 0.f;
                     }
                 }
-                ImGui::PopID();
                 ImGui::SameLine();
                 if (ImGui::Selectable(palette.name.c_str()))
                 {
@@ -239,25 +244,31 @@ void QuantizationPostProcess::renderGui()
                         palette.data[3*j+1]/255.0f,
                         palette.data[3*j+2]/255.0f
                     };
+                    ImGui::PushID(j);
                     ImGui::ColorEdit3
                     (
-                        std::to_string(i).c_str(), 
+                        "##paletteColor", 
                         color, 
                         ImGuiColorEditFlags_NoInputs | 
                         ImGuiColorEditFlags_NoLabel | 
                         ImGuiColorEditFlags_NoSidePreview |
                         ImGuiColorEditFlags_NoTooltip
                     );
+                    ImGui::PopID();
                     if (j < palette.nColors-1)
                         ImGui::SameLine(0, 0);
                 }
+                ImGui::PopID();
                 if (i < nUserPalettes-1)
                     ImGui::Separator();
             }
+            ImGui::PopID();
             ImGui::SeparatorText("Built-in palettes");
+            ImGui::PushID("##builtInPalettes");
             for (auto i=0u; i<nDefaultPalettes; i++)
             {
                 auto& palette = QuantizationPostProcess::defaultPalettes_[i];
+                ImGui::PushID(i);
                 if (ImGui::Selectable(palette.name.c_str()))
                 {
                     selectedDefaultPaletteIndex = i;
@@ -271,21 +282,25 @@ void QuantizationPostProcess::renderGui()
                         palette.data[3*j+1]/255.0f,
                         palette.data[3*j+2]/255.0f
                     };
+                    ImGui::PushID(j);
                     ImGui::ColorEdit3
                     (
-                        std::to_string(i).c_str(), 
+                        "##paletteColor", 
                         color, 
                         ImGuiColorEditFlags_NoInputs |
                         ImGuiColorEditFlags_NoLabel |
                         ImGuiColorEditFlags_NoSidePreview |
                         ImGuiColorEditFlags_NoTooltip
                     );
+                    ImGui::PopID();
                     if (j < palette.nColors-1)
                         ImGui::SameLine(0, 0);
                 }
+                ImGui::PopID();
                 if (i < nDefaultPalettes-1)
                     ImGui::Separator();
             }
+            ImGui::PopID();
             ImGui::EndPopup();
         }
         if (selectedUserPaletteIndex != -1)
@@ -359,6 +374,7 @@ void QuantizationPostProcess::renderGui()
         }
         if (ImGui::BeginPopupModal("Palette overwrite confirmation"))
         {
+            Helpers::dimPopupParentWindow();
             ImGui::Text
             (
                 "Do you want to overwrite palette '%s'?", 

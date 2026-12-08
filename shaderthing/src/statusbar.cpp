@@ -13,6 +13,8 @@
 
 */
 
+#include <algorithm>
+
 #include "thirdparty/imgui/imgui.h"
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
 
@@ -28,52 +30,101 @@ float                           StatusBar::defaultMessageDuration = 3.0f; // s
 
 //----------------------------------------------------------------------------//
 
-void StatusBar::renderGui(bool withSeparator)
+void StatusBar::renderGui(bool withSeparator, float width)
 {
+    // The separator is always rendered, so that the layout does not change
+    // depending on whether there are messages or not
+    if (withSeparator)
+        ImGui::Separator();
     if (messageQueue_.empty())
         return;
-    static char lBuffer[72];
 
     // The queue is rendered in order, each message is rendered for
     // its specified time duration
     auto& message = messageQueue_[0];
+    if (width <= 0.f)
+        width = ImGui::GetContentRegionAvail().x;
+    const float time = vir::Window::instance()->time()->outerTime();
+    if (message.firstShownTime < 0.f)
+        message.firstShownTime = time;
 
-    message.duration -= vir::Window::instance()->time()->outerTimestep();;
-    if (message.duration < 0)
+    // Messages too long to fit the available width are scrolled through at
+    // constant speed, after a short pause
+    const char* textBegin = message.text.c_str();
+    const char* textEnd = textBegin + message.text.size();
+    const float overflow = ImGui::CalcTextSize(textBegin, textEnd).x - width;
+    float scrollOffset = 0.f;
+    if (overflow > 0.f)
     {
-        if (!message.isPersistent)
-            messageQueue_.erase(messageQueue_.begin());
-        else 
-        {
-            message.duration = StatusBar::defaultMessageDuration;
-            if (messageQueue_.size() > 1) // Move to end of queue
-                std::rotate
+        const float scrollPause = 1.f;                         // s
+        const float scrollSpeed = 5.f*ImGui::GetFontSize();    // px/s
+        scrollOffset =
+            std::min
+            (
+                std::max
                 (
-                    messageQueue_.begin(), 
-                    messageQueue_.begin() + 1, 
-                    messageQueue_.end()
-                );
-        }
+                    (time-message.firstShownTime-scrollPause)*scrollSpeed,
+                    0.f
+                ),
+                overflow
+            );
     }
+    const bool isEndShown = scrollOffset >= overflow;
 
-    if (withSeparator)
-        ImGui::Separator();
-    // TODO
-    // That '72' should actually be adjusted based on the actual horizontal
-    // available space (measured in numbers of characters), which can be 
-    // somehow obtained via ImGui
-    snprintf(lBuffer, 72, message.text.c_str());
-    auto imGuiCursor = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddText
+    auto position = ImGui::GetCursorScreenPos();
+    auto drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect
     (
-        ImVec2
-        (
-            imGuiCursor.x,
-            imGuiCursor.y
-        ),
-        message.textColorABGR,
-        lBuffer
+        position,
+        ImVec2(position.x + width, position.y + ImGui::GetFontSize()),
+        true
     );
+    drawList->AddText
+    (
+        ImVec2(position.x - scrollOffset, position.y),
+        message.textColorABGR,
+        textBegin,
+        textEnd
+    );
+    drawList->PopClipRect();
+
+    // The message is removed (or moved to the end of the queue) after rendering
+    // it, once it has been displayed for its duration since its end was first
+    // shown
+    if (!isEndShown)
+        return;
+    if (message.endShownTime < 0.f)
+        message.endShownTime = time;
+    if (time - message.endShownTime <= message.duration)
+        return;
+    if (!message.isPersistent)
+    {
+        messageQueue_.erase(messageQueue_.begin());
+        return;
+    }
+    message.duration = StatusBar::defaultMessageDuration;
+    message.firstShownTime = -1.f;
+    message.endShownTime = -1.f;
+    if (messageQueue_.size() > 1) // Move to end of queue
+        std::rotate
+        (
+            messageQueue_.begin(),
+            messageQueue_.begin() + 1,
+            messageQueue_.end()
+        );
+}
+
+//----------------------------------------------------------------------------//
+
+float StatusBar::height(bool withSeparator)
+{
+    // The spacing after the preceding item, the separator (1 px thick) with
+    // its own spacing, and the message text
+    const float itemSpacing = ImGui::GetStyle().ItemSpacing.y;
+    return
+        itemSpacing +
+        (withSeparator ? 1.f + itemSpacing : 0.f) +
+        ImGui::GetFontSize();
 }
 
 //----------------------------------------------------------------------------//
@@ -116,6 +167,9 @@ void StatusBar::queueMessage
         if (messageQueue_.size() > 1)
         {
             messageQueue_[1].duration = StatusBar::defaultMessageDuration;
+            // Displayed (and scrolled through) again from the start
+            messageQueue_[1].firstShownTime = -1.f;
+            messageQueue_[1].endShownTime = -1.f;
         }
     }
 }
