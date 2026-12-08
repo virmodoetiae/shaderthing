@@ -18,8 +18,10 @@
 #include "thirdparty/imgui/imgui_extensions.h"
 #include "thirdparty/imgui/imgui_internal.h"
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
+#include "thirdparty/stb/stb_image_write.h"
 
 #include "vir/include/vir.h"
+#include "vir/include/vgraphics/vmisc/vktx2.h"
 
 #include "shaderthing/include/app.h"
 #include "shaderthing/include/filedialog.h"
@@ -30,6 +32,73 @@
 
 namespace ShaderThing
 {
+
+namespace
+{
+
+// Shared by all blank-resource editors
+bool renderInternalFormatSelectorGui(InternalFormat& internalFormat)
+{
+    bool edited = false;
+    // RGB formats are not easy to work with due to memory-alignment
+    // limitations so they are omitted
+    static constexpr InternalFormat supportedFormats[] =
+    {
+        InternalFormat::R_UI_32,    InternalFormat::R_SF_32,
+        InternalFormat::RG_UI_32,   InternalFormat::RG_SF_32,
+        InternalFormat::RGBA_UI_32, InternalFormat::RGBA_SF_32
+    };
+    const auto& names = vir::TextureBuffer2D::internalFormatToName;
+    if
+    (
+        ImGui::BeginCombo
+        (
+            "##tndrFormat",
+            names.at(internalFormat).c_str()
+        )
+    )
+    {
+        for (auto format : supportedFormats)
+            if
+            (
+                ImGui::Selectable
+                (
+                    names.at(format).c_str(),
+                    format == internalFormat
+                )
+            )
+            {
+                internalFormat = format;
+                edited = true;
+            }
+        ImGui::EndCombo();
+    }
+    return edited;
+}
+
+// Shared by all resources whose contents can be saved or not
+void renderSaveContentsGui(bool& saveContents)
+{
+    ImGui::Text("Save contents       ");
+    ImGui::SameLine();
+    ImGui::Checkbox("##saveContents", &saveContents);
+    if
+    (
+        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) &&
+        ImGui::BeginTooltip()
+    )
+    {
+        ImGui::Text(
+R"(If checked, the current contents of this resource,
+including any changes made to them by shaders (e.g.,
+via imageStore), are saved in the project file.
+Otherwise, only its resolution, format and settings
+are saved, and it is blank when the project is loaded)");
+        ImGui::EndTooltip();
+    }
+}
+
+}
 
 bool Resource::renderActionsButtonGui
 (
@@ -51,7 +120,7 @@ bool Resource::renderActionsButtonGui
     }
     if (ImGui::BeginPopup("##resourceSettings"))
     {
-        requestRecompilation = renderSettingsGui(resources);
+        requestRecompilation = renderSettingsGui(resources, dab);
         if (type_ != Resource::Type::Framebuffer)
             renderReplaceButtonGui(resources, dab);
         ImGui::EndPopup();
@@ -61,7 +130,11 @@ bool Resource::renderActionsButtonGui
 
 //----------------------------------------------------------------------------//
 
-bool Resource::renderSettingsGui(const UPtrVector<Resource>& resources)
+bool Resource::renderSettingsGui
+(
+    const UPtrVector<Resource>& resources,
+    DeferredActionBuffer& dab
+)
 {
     bool requestRecompilation = false;
     auto size = ImVec2(15*ImGui::GetFontSize(), 0);
@@ -324,18 +397,83 @@ bool Resource::renderSettingsGui(const UPtrVector<Resource>& resources)
             )
                 texture->updateMipmap();
         }
-        if 
-        (
-            texture->rawData() == nullptr ||
-            texture->rawDataSize() == 0
-        )
+        renderSaveContentsGui(texture->saveContents);
+        bool disabled = clientResources.size() > 0;
+        if (disabled)
+            ImGui::BeginDisabled();
+        requestRecompilation = texture->renderResizeOrReformatGui();
+        if (disabled)
+            ImGui::EndDisabled();
+        if (ImGui::Button("Export", {-1, 0}))
         {
-            bool disabled = clientResources.size() > 0;
-            if (disabled)
-                ImGui::BeginDisabled();
-            requestRecompilation = texture->renderResizeOrReformatGui();
-            if (disabled)
-                ImGui::EndDisabled();
+            Resource::fileDialog.runSaveFileDialog
+            (
+                "Save image to",
+                {
+                    "Image files (.png,.jpg,.jpeg,.bmp,.ktx2)", 
+                    "*.png *.jpg *.jpeg *.bmp *.ktx2"
+                }
+            );
+            dab.add
+            (
+                [texture]()
+                {
+                    auto filepath = Resource::fileDialog.selection().front();
+                    auto extension = Helpers::fileExtension(filepath);
+                    if (extension == ".ktx2")
+                    {
+                        auto fileData = std::vector<unsigned char>();
+                        std::string error;
+                        vir::encodeKtx2(*texture->native(), fileData, &error);
+                        Helpers::writeFile(filepath, fileData);
+                        return;
+                    } 
+                    // Else can be managed via stbi. The data read back has
+                    // the texture's own number of channels (1, 2 or 4)
+                    unsigned char* data;
+                    texture->native()->readData(data, true);
+                    const int nChannels = int(texture->nChannels());
+                    stbi_flip_vertically_on_write(true);
+                    stbi_write_png_compression_level = 9;
+                    if (extension == ".png")
+                    {
+                        stbi_write_png
+                        (
+                            filepath.c_str(),
+                            texture->width(),
+                            texture->height(),
+                            nChannels,
+                            (const void*)data,
+                            nChannels * texture->width()
+                        );
+                    }
+                    else if (extension == ".jpg" or extension == ".jpeg")
+                    {
+                        stbi_write_jpg
+                        (
+                            filepath.c_str(),
+                            texture->width(),
+                            texture->height(),
+                            nChannels,
+                            (const void*)data,
+                            100
+                        );
+                    }
+                    else if (extension == ".bmp")
+                    {
+                        stbi_write_bmp
+                        (
+                            filepath.c_str(),
+                            texture->width(),
+                            texture->height(),
+                            nChannels,
+                            (const void*)data
+                        );
+                    }
+                    delete[] data;            
+                },
+                [](){return Resource::fileDialog.validSelection();}
+            );
         }
     }
     else if (type_ == Resource::Type::Texture3D)
@@ -357,8 +495,11 @@ bool Resource::renderSettingsGui(const UPtrVector<Resource>& resources)
             )
                 texture->updateMipmap();
         }
+        renderSaveContentsGui(texture->saveContents);
         requestRecompilation = texture->renderResizeOrReformatGui();
     }
+    else if (type_ == Resource::Type::Cubemap)
+        renderSaveContentsGui(((CubemapResource*)this)->saveContents);
     else if 
     (
         type_ == Resource::Type::AnimatedTexture2D &&
@@ -382,7 +523,11 @@ bool Resource::renderSettingsGui(const UPtrVector<Resource>& resources)
 
 //----------------------------------------------------------------------------//
 
-bool LayerResource::renderSettingsGui(const UPtrVector<Resource>& resources)
+bool LayerResource::renderSettingsGui
+(
+    const UPtrVector<Resource>& resources,
+    DeferredActionBuffer& dab
+)
 {
     layer_->renderFramebufferSettingsGui();
     return false;
@@ -393,41 +538,7 @@ bool LayerResource::renderSettingsGui(const UPtrVector<Resource>& resources)
 template<typename T>
 bool TextureNDResource<T>::EditorGuiData::renderInternalFormatSelectorGui()
 {
-    bool edited = false;
-    // RGB formats are not easy to work with due to memory-alignment 
-    // limitations so they are omitted
-    static constexpr InternalFormat supportedFormats[] = 
-    {
-        InternalFormat::R_UI_32,    InternalFormat::R_SF_32,
-        InternalFormat::RG_UI_32,   InternalFormat::RG_SF_32,
-        InternalFormat::RGBA_UI_32, InternalFormat::RGBA_SF_32
-    };
-    const auto& names = vir::TextureBuffer2D::internalFormatToName;
-    if 
-    (
-        ImGui::BeginCombo
-        (
-            "##tndrFormat", 
-            names.at(internalFormat).c_str()
-        )
-    )
-    {
-        for (auto format : supportedFormats)
-            if 
-            (
-                ImGui::Selectable
-                (
-                    names.at(format).c_str(), 
-                    format == internalFormat
-                )
-            )
-            {
-                internalFormat = format;
-                edited = true;
-            }
-        ImGui::EndCombo();
-    }
-    return edited;
+    return ShaderThing::renderInternalFormatSelectorGui(internalFormat);
 }
 
 //----------------------------------------------------------------------------//
@@ -623,6 +734,38 @@ bool Texture2DResource::set
 
 //----------------------------------------------------------------------------//
 
+bool Texture2DResource::renderEditorButtonGui
+(
+    EditorGuiData& egd, 
+    const UPtrVector<Resource>& resources,
+    const std::string& label
+)
+{
+    bool result = false;
+    ImGui::Text(
+R"(Create a blank texture, useful for e.g., 
+shader data storage via imageLoad and
+imageStore operations. By default, data
+written to these textures is not saved 
+within the project (see the "Save 
+contents" option in their settings))");
+    ImGui::Separator();
+    Texture2DResource::renderEditorGui(egd, 11);
+    if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
+    {
+        result = true;
+    }
+    Helpers::renderTextureMemoryEstimateGui
+    (
+        egd.nPixels(),
+        egd.internalFormat,
+        true
+    );
+    return result;
+}
+
+//----------------------------------------------------------------------------//
+
 bool AnimatedTexture2DResource::renderEditorButtonGui
 (
     EditorGuiData& egd, 
@@ -721,17 +864,26 @@ bool AnimatedTexture2DResource::renderEditorButtonGui
         )
     )
     {
+        // All frames must share the same internal format (vir refuses to
+        // build an animation otherwise), set by the first frame
+        const Texture2DResource* firstFrame =
+            egd.unmanagedFrames.empty() ?
+            nullptr : egd.unmanagedFrames[0].get();
         for (auto& r : resources)
         {
-            if 
+            if
             (
                 r->type() != Resource::Type::Texture2D ||
                 (
-                    egd.frameResolution.x * egd.frameResolution.y > 0 && 
+                    egd.frameResolution.x * egd.frameResolution.y > 0 &&
                     (
                         r->width() != egd.frameResolution.x ||
                         r->height() != egd.frameResolution.y
                     )
+                ) ||
+                (
+                    firstFrame != nullptr &&
+                    r->internalFormat() != firstFrame->internalFormat()
                 )
             )
                 continue;
@@ -872,15 +1024,26 @@ bool CubemapResource::renderEditorButtonGui
         ImGui::PushItemWidth(-1);
         std::string comboi = 
             "##cubeMapFaceResourceSelector"+std::to_string(i);
-        if 
+        if
         (
             ImGui::BeginCombo
             (
-                comboi.c_str(), 
+                comboi.c_str(),
                 selectedTextureResourceName.c_str()
             )
         )
         {
+            // All faces must share the same internal format, set by any other
+            // selected face
+            const Texture2DResource* otherFace = nullptr;
+            for (int k=0; k<6; k++)
+            {
+                if (k != i && egd.selectedTextureResources[k].valid())
+                {
+                    otherFace = egd.selectedTextureResources[k].get();
+                    break;
+                }
+            }
             for(int j=0; j<(int)resources.size()+1 ;j++)
             {
                 if (j==0)
@@ -915,9 +1078,15 @@ bool CubemapResource::renderEditorButtonGui
                         r->height() != egd.faceResolution.y
                     ) &&
                     !(
-                        nSelectedTextureResources == 1 && 
+                        nSelectedTextureResources == 1 &&
                         i == textureResourcei
                     )
+                )
+                    continue;
+                if
+                (
+                    otherFace != nullptr &&
+                    r->internalFormat() != otherFace->internalFormat()
                 )
                     continue;
                 if (ImGui::Selectable(r->name().c_str()))
@@ -950,9 +1119,11 @@ loaded Texture2D resources for each of the 6 faces
 of the cubemap. Said resources need to: 
     1) have a square aspect ratio; 
     2) have the same resolution; 
-    3) have a resoluton which is a power of 2. 
-The available textures are automatically filtered 
-among those loaded in the resource manager.)");
+    3) have a resoluton which is a power of 2;
+    4) have the same format.
+The available textures are automatically filtered
+among those loaded in the resource manager. Their
+current contents are copied to the cubemap.)");
             ImGui::EndTooltip();
         }
     }
@@ -961,6 +1132,42 @@ among those loaded in the resource manager.)");
         buttonPressed = true;
     }
     return buttonPressed;
+}
+
+//----------------------------------------------------------------------------//
+
+bool CubemapResource::renderEditorButtonGui
+(
+    BlankEditorGuiData& egd,
+    const UPtrVector<Resource>& resources,
+    const std::string& label
+)
+{
+    bool result = false;
+    ImGui::Text(
+R"(Create a blank cubemap, useful for e.g.,
+shader data storage via imageLoad and
+imageStore operations. By default, data
+written to these cubemaps is not saved
+within the project (see the "Save
+contents" option in their settings))");
+    ImGui::Separator();
+    ImGui::Text("%-*s", 11, "Face size");
+    ImGui::SameLine();
+    if (ImGui::InputInt("##cmrFaceSize", &egd.faceSize))
+        egd.faceSize = glm::clamp(egd.faceSize, 1, 4096);
+    ImGui::Text("%-*s", 11, "Format");
+    ImGui::SameLine();
+    renderInternalFormatSelectorGui(egd.internalFormat);
+    if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
+        result = true;
+    Helpers::renderTextureMemoryEstimateGui
+    (
+        6*uint64_t(egd.faceSize)*uint64_t(egd.faceSize),
+        egd.internalFormat,
+        true
+    );
+    return result;
 }
 
 //----------------------------------------------------------------------------//
@@ -975,9 +1182,6 @@ void CubemapResource::renderReplaceButtonGui
     {
         ImGui::OpenPopup("##editCubemapPopup");
         editorGuiData_.faceResolution = {0, 0};
-        for (int i=0;i<6;i++)
-            editorGuiData_.selectedTextureResources[i] = 
-                unmanagedFaces_[i].getWeak();
     }   
     if (ImGui::BeginPopup("##editCubemapPopup"))
     {
@@ -1042,6 +1246,38 @@ bool Texture3DResource::set
         cedg->resolution.x, cedg->resolution.y, cedg->resolution.z, 
         edg.internalFormat
     );
+}
+
+//----------------------------------------------------------------------------//
+
+bool Texture3DResource::renderEditorButtonGui
+(
+    EditorGuiData& egd, 
+    const UPtrVector<Resource>& resources,
+    const std::string& label
+)
+{
+    bool result = false;
+    ImGui::Text(
+R"(Create a blank texture, useful for e.g., 
+shader data storage via imageLoad and
+imageStore operations. By default, data
+written to these textures is not saved 
+within the project (see the "Save 
+contents" option in their settings))");
+    ImGui::Separator();
+    Texture3DResource::renderEditorGui(egd, 11);
+    if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
+    {
+        result = true;
+    }
+    Helpers::renderTextureMemoryEstimateGui
+    (
+        egd.nPixels(),
+        egd.internalFormat,
+        true
+    );
+    return result;
 }
 
 }

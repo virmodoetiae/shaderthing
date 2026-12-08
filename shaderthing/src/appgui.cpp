@@ -41,7 +41,18 @@ namespace ShaderThing
 typedef Uniform::Type Type;
 typedef Uniform::ManagedType ManagedType;
 
-//----------------------------------------------------------------------------//
+/*
+╔════════════════════════════╗
+║                            ║
+║   █████╗ ██████╗ ██████╗   ║
+║  ██╔══██╗██╔══██╗██╔══██╗  ║
+║  ███████║██████╔╝██████╔╝  ║
+║  ██╔══██║██╔═══╝ ██╔═══╝   ║
+║  ██║  ██║██║     ██║       ║
+║  ╚═╝  ╚═╝╚═╝     ╚═╝       ║
+║                            ║
+╚════════════════════════════╝
+*/
 
 void App::renderControlPanelGui()
 {
@@ -939,7 +950,18 @@ void App::renderSystemInfoMenuGui()
     }
 }
 
-//----------------------------------------------------------------------------//
+/*
+╔═════════════════════════════════════════════════════╗
+║                                                     ║
+║  ██╗      █████╗ ██╗   ██╗███████╗██████╗ ███████╗  ║
+║  ██║     ██╔══██╗╚██╗ ██╔╝██╔════╝██╔══██╗██╔════╝  ║
+║  ██║     ███████║ ╚████╔╝ █████╗  ██████╔╝███████╗  ║
+║  ██║     ██╔══██║  ╚██╔╝  ██╔══╝  ██╔══██╗╚════██║  ║
+║  ███████╗██║  ██║   ██║   ███████╗██║  ██║███████║  ║
+║  ╚══════╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝  ║
+║                                                     ║
+╚═════════════════════════════════════════════════════╝
+*/
 
 void App::renderLayersTabBarGui()
 {
@@ -1149,9 +1171,18 @@ void App::renderLayersTabBarGui()
 #define NEXT_COLUMN(column)                                             \
     ImGui::TableSetColumnIndex(column++);
 
-//----------------------------------------------------------------------------//
-// Uniforms ------------------------------------------------------------------//
-//----------------------------------------------------------------------------//
+/*
+╔══════════════════════════════════════════════════════════════════════╗
+║                                                                      ║
+║  ██╗   ██╗███╗   ██╗██╗███████╗ ██████╗ ██████╗ ███╗   ███╗███████╗  ║
+║  ██║   ██║████╗  ██║██║██╔════╝██╔═══██╗██╔══██╗████╗ ████║██╔════╝  ║
+║  ██║   ██║██╔██╗ ██║██║█████╗  ██║   ██║██████╔╝██╔████╔██║███████╗  ║
+║  ██║   ██║██║╚██╗██║██║██╔══╝  ██║   ██║██╔══██╗██║╚██╔╝██║╚════██║  ║
+║  ╚██████╔╝██║ ╚████║██║██║     ╚██████╔╝██║  ██║██║ ╚═╝ ██║███████║  ║
+║   ╚═════╝ ╚═╝  ╚═══╝╚═╝╚═╝      ╚═════╝ ╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝  ║
+║                                                                      ║
+╚══════════════════════════════════════════════════════════════════════╝
+*/
 
 void App::renderUniformsTabGui(Layer* layer)
 {
@@ -2684,9 +2715,18 @@ bool App::renderUniformsTableRowGui
     
 }; // End of renderUniform
 
-//----------------------------------------------------------------------------//
-// Resources -----------------------------------------------------------------//
-//----------------------------------------------------------------------------//
+/* 
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                                                                              ║
+║  ██████╗ ███████╗███████╗ ██████╗ ██╗   ██╗██████╗  ██████╗███████╗███████╗  ║
+║  ██╔══██╗██╔════╝██╔════╝██╔═══██╗██║   ██║██╔══██╗██╔════╝██╔════╝██╔════╝  ║
+║  ██████╔╝█████╗  ███████╗██║   ██║██║   ██║██████╔╝██║     █████╗  ███████╗  ║
+║  ██╔══██╗██╔══╝  ╚════██║██║   ██║██║   ██║██╔══██╗██║     ██╔══╝  ╚════██║  ║
+║  ██║  ██║███████╗███████║╚██████╔╝╚██████╔╝██║  ██║╚██████╗███████╗███████║  ║
+║  ╚═╝  ╚═╝╚══════╝╚══════╝ ╚═════╝  ╚═════╝ ╚═╝  ╚═╝ ╚═════╝╚══════╝╚══════╝  ║
+║                                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+*/
 
 void App::renderResourcesMenuGui()
 {
@@ -2753,13 +2793,6 @@ void App::renderResourcesTableGui()
         ImGuiTableFlags_BordersOuterH |
         ImGuiTableFlags_SizingFixedFit;
 
-    /*
-        ImGui::TableSetupColumn("##actions", 0, 4*fontSize);
-        ImGui::TableSetupColumn("Name", 0, 10*fontSize);
-        ImGui::TableSetupColumn("Type", 0, 7*fontSize);
-        ImGui::TableSetupColumn("Bounds", 0, 3.5*fontSize);
-    */
-
     if (ImGui::BeginTable("##resourceTable", 6, flags, ImVec2(0., tableHeight)))
     {
         // Declare columns
@@ -2771,7 +2804,7 @@ void App::renderResourcesTableGui()
         ImGui::TableSetupColumn("Resolution", flags, 7.0*fontSize);
         ImGui::TableSetupColumn
         (
-            "Aspect ratio", 
+            "Format", 
             flags, 
             Resource::gui.isDetachedFromControlPanel ? 
             ImGui::GetContentRegionAvail().x : 7.0*fontSize
@@ -2805,7 +2838,7 @@ void App::renderResourcesTableRowGui(int row)
         ((Texture2DResource*)resource.get())->clientResources().size() > 0;
     if (disableDelete)
         ImGui::BeginDisabled();
-    if (ImGui::Button(ICON_FA_TRASH, {1.7*ImGui::GetFontSize(), 0}))
+    if (ImGui::Button(ICON_FA_TRASH, {1.7f*ImGui::GetFontSize(), 0}))
     {
         auto ptr = resource.get();
         deferredActionBuffer.add
@@ -2873,16 +2906,6 @@ affect any cubemaps or animations using this texture)");
     END_COLUMN(column)
     START_COLUMN(column) // Type column ----------------------------------------
     std::string typeName = Resource::typeToName.at(resource->type());
-    if (auto texture = dynamic_cast<Texture2DResource*>(resource.get()))
-    {
-        // Small fix to distinguish storage textures from "regular" image-
-        // loaded textures. I will need to revist the whole storage-texture
-        // thing in the future, or add the same functionalities (namely
-        // resizing/reformatting) to "regular" image-loaded textures to 
-        // remove such somewhat artificial distinctions altogether
-        if (!texture->hasRawData())
-            typeName += "/S";
-    }
     ImGui::Text(typeName.c_str());
     END_COLUMN(column)
     START_COLUMN(column) // View column -------------------------------------
@@ -2892,7 +2915,7 @@ affect any cubemaps or animations using this texture)");
     auto previewTexture2D = 
     [&aspectRatio]
     (
-        const Resource* resource, 
+        unsigned int nativeId, 
         float sideSize, 
         float offset
     )->void
@@ -2911,64 +2934,52 @@ affect any cubemaps or animations using this texture)");
         }
         float startx = ImGui::GetCursorPosX();
         ImGui::SetCursorPosX(startx + offset);
-#define SHOW_IMAGE(size)                                                \
-ImGui::Image                                                            \
-(                                                                       \
-    (ImTextureID)                                                       \
-    (                                                                   \
-        resource->type() != Resource::Type::AnimatedTexture2D ?         \
-        resource->id() :                                                \
-        dynamic_cast<const AnimatedTexture2DResource*>(resource)->frameId()\
-    ),                                                                  \
-    size,                                                               \
-    {0,1},                                                              \
-    {1,0}                                                               \
-);
-        SHOW_IMAGE(previewSize)
+        ImGui::Image((ImTextureID)(nativeId), previewSize, {0,1}, {1,0});
         if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
         {
-            SHOW_IMAGE(hoverSize)
+            ImGui::Image((ImTextureID)(nativeId), hoverSize, {0,1}, {1,0});
             ImGui::EndTooltip();
         }
     };
 
-    if (resource->isInternalFormatUnsigned())
-        ImGui::Text("N/A");
-    else if 
+    if 
     (
-        resource->type() == Resource::Type::Texture2D ||
-        resource->type() == Resource::Type::AnimatedTexture2D ||
-        resource->type() == Resource::Type::Framebuffer
+        resource->isInternalFormatUnsigned() || 
+        resource->type() == Resource::Type::Texture3D
     )
-        previewTexture2D(resource.get(), 1.5*fontSize, 1.05*fontSize);
+        ImGui::Text("N/A");
     else if (resource->type() == Resource::Type::Cubemap)
     {
         auto cubemap = (CubemapResource*)resource.get();
-        for (int i=0; i<6; i++)
-        {
-            float offset = (i == 0 || i == 3) ? 0.5*fontSize : 0.0;
-            previewTexture2D
-            (
-                cubemap->faces()[i].get(), 
-                0.5*fontSize, 
-                offset
-            );
-            if ((i+1)%3 != 0)
-                ImGui::SameLine();
-        }
+        cubemap->renderPreview();
+        aspectRatio = 4.f/3.f;
+        previewTexture2D(cubemap->previewId(), 1.5*fontSize, 1.05*fontSize);
+        aspectRatio = 1.0f;
+    }
+    else
+    {
+        unsigned int nativeId = 
+            resource->type() == Resource::Type::AnimatedTexture2D ?
+            ((const AnimatedTexture2DResource*)resource.get())->frameId():
+            resource->id();
+        previewTexture2D(nativeId, 1.5*fontSize, 1.05*fontSize);
     }
     END_COLUMN(column)
     START_COLUMN(column) // Resolution column ----------------------------------
     if (resource->type() == Resource::Type::Texture3D)
         ImGui::Text("%d x %d x %d", (int)x, (int)y, (int)resource->depth());
     else
+    {
         ImGui::Text("%d x %d", (int)x, (int)y);
+        if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+        {
+            ImGui::Text("Aspect ratio: %.3f", aspectRatio);
+            ImGui::EndTooltip();
+        }
+    }
     END_COLUMN(column)
-    START_COLUMN(column) // Aspect ratio column --------------------------------
-    if (resource->type() != Resource::Type::Texture3D)
-        ImGui::Text("%.3f", aspectRatio);
-    else 
-        ImGui::Text("N/A");
+    START_COLUMN(column) // Format column --------------------------------------
+    ImGui::Text(resource->internalFormatName().c_str());
     END_COLUMN(column)
     END_ROW(row)
 }
@@ -2977,64 +2988,181 @@ ImGui::Image                                                            \
 
 void App::renderAddResourceButtonGui(int row)
 {
+    static Texture2DResource::EditorGuiData edg2 = {};
+    static Texture3DResource::EditorGuiData edg3 = {};
+    static AnimatedTexture2DResource::EditorGuiData edga = {};
+    static CubemapResource::EditorGuiData edgc = {};
+    static CubemapResource::BlankEditorGuiData edgcb = {};
+
     int column = 0;
     START_ROW(row, column)
     NEXT_COLUMN(column)
+    const char* createResourcePopupId = nullptr;
     if (ImGui::Button(ICON_FA_PLUS, ImVec2(-1,0)))
         ImGui::OpenPopup("##addResourcePopup");
     if (ImGui::BeginPopup("##addResourcePopup"))
     {
-        float buttonWidth = 12*ImGui::GetFontSize();
-        renderLoadResourceFromFileButtonGui(buttonWidth);
-        renderCreateTexture2DButtonGui(buttonWidth);
-        renderCreateTexture3DButtonGui(buttonWidth);
-        renderCreateAnimatedTexture2DButtonGui(buttonWidth);
-        renderCreateCubemapButtonGui(buttonWidth);
+        if (ImGui::BeginMenu("Load from file"))
+        {
+            renderLoadResourceFromFileMenuItemGui<Texture2DResource>
+            (
+                "Texture-2D", 
+                "Select an image",
+                {
+                    "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)", 
+                    "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
+                }
+            );
+            if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+            {
+                ImGui::Text("Load any image file");
+                ImGui::EndTooltip();
+            }
+            renderLoadResourceFromFileMenuItemGui<Texture3DResource>
+            (
+                "Texture-3D",
+                "Select a KTX2 file",
+                {
+                    "KTX2 files (.ktx2)",
+                    "*.ktx2"
+                }
+            );
+            if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+            {
+                ImGui::Text("Load a KTX2 file containing a 3D texture");
+                ImGui::EndTooltip();
+            }
+            renderLoadResourceFromFileMenuItemGui<AnimatedTexture2DResource>
+            (
+                "Animated texture-2D", 
+                "Select a GIF",
+                {
+                    "GIF files (.gif)", 
+                    "*.gif"
+                }
+            );
+            if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+            {
+                ImGui::Text("Load a GIF file");
+                ImGui::EndTooltip();
+            }
+            renderLoadResourceFromFileMenuItemGui<CubemapResource>
+            (
+                "Cubemap", 
+                "Select an unfolded cube (4:3), panorama (2:1) or KTX2 image",
+                {
+                    "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)", 
+                    "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
+                }
+            );
+            if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+            {
+                ImGui::Text(
+R"(Load any image file containing unfolded cubemap
+faces (4:3 aspect ratio, cross-ordered) or an 
+equirectangular panorama (2:1 aspect ratio));
+loading images of any other aspect ratio will
+fail to generate a cubemap)"
+);
+                ImGui::EndTooltip();
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Create blank"))
+        {
+            if (ImGui::MenuItem("Texture-2D"))
+                createResourcePopupId = "##createTexture2DPopup";
+            if (ImGui::MenuItem("Texture-3D"))
+                createResourcePopupId = "##createTexture3DPopup";
+            if (ImGui::MenuItem("Cubemap"))
+                createResourcePopupId = "##createBlankCubemapPopup";
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Create from resources"))
+        {
+            if (ImGui::MenuItem("Animated texture-2D"))
+                createResourcePopupId = "##createAnimatedTexture2DPopup";
+            if (ImGui::MenuItem("Cubemap"))
+                createResourcePopupId = "##createCubemapPopup";
+            ImGui::EndMenu();
+        }
         ImGui::EndPopup();
     }
+
+    if (createResourcePopupId)
+        ImGui::OpenPopup(createResourcePopupId);
+    renderCreateResourcePopup<Texture2DResource>
+    (
+        "Create texture-2D", 
+        "##createTexture2DPopup", 
+        edg2
+    );
+    renderCreateResourcePopup<Texture3DResource>
+    (
+        "Create texture-3D",
+        "##createTexture3DPopup",
+        edg3
+    );
+    renderCreateResourcePopup<CubemapResource>
+    (
+        "Create cubemap",
+        "##createBlankCubemapPopup",
+        edgcb
+    );
+    renderCreateResourcePopup<AnimatedTexture2DResource>
+    (
+        "Create animated texture-2D", 
+        "##createAnimatedTexture2DPopup", 
+        edga
+    );
+    renderCreateResourcePopup<CubemapResource>
+    (
+        "Create cubemap", 
+        "##createCubemapPopup", 
+        edgc
+    );
+
     END_ROW(row)
 }
 
 //----------------------------------------------------------------------------//
 
-void App::renderLoadResourceFromFileButtonGui(float width)
+template<typename ResourceType>
+void App::renderLoadResourceFromFileMenuItemGui
+(
+    const std::string& text,
+    const std::string& dialogTitle,
+    const std::vector<std::string>& dialogFilters
+)
 {
-    if (ImGui::Button("Load from file", ImVec2(width, 0)))
+    if (ImGui::MenuItem(text.c_str()))
     {
-        Resource::fileDialog.runOpenFileDialog
-        (
-            "Select an image or GIF",
-            {
-                "Image files (.png,.jpg,.jpeg,.bmp,.gif)", 
-                "*.png *.jpg *.jpeg *.bmp *.gif"
-            },
-            "."
-        );
+        Resource::fileDialog.runOpenFileDialog(dialogTitle, dialogFilters, ".");
         deferredActionBuffer.add
         (
             [this]()
             {
                 auto filepath = Resource::fileDialog.selection().front();
-                bool isGif = Helpers::fileExtension(filepath) == ".gif";
-                if (isGif)
-                    resources.emplace_back
-                    (
-                        AnimatedTexture2DResource::create(filepath)
-                    );
-                else 
-                    resources.emplace_back
-                    (
-                        Texture2DResource::create(filepath)
-                    );
+                UPtr<Resource> resource = ResourceType::create(filepath);
+                if (!resource.valid())
+                {
+                    // TODO actual popup modal mechanism would be better
+                    StatusBar::queueTemporaryMessage(
+                        "Selected file is invalid or corrupted");
+                    return;
+                }
+                resources.push_back
+                (
+                    std::move(resource)
+                );
                 std::string name = Helpers::filename(filepath);
-                auto& resource = resources.back();
                 Helpers::enforceUniqueName
                 (
                     name, 
                     resources, 
-                    resource.get()
+                    resources.back().get()
                 );
-                resource->setName(name);
+                resources.back()->setName(name);
             },
             []() -> bool
             {
@@ -3046,139 +3174,32 @@ void App::renderLoadResourceFromFileButtonGui(float width)
 
 //----------------------------------------------------------------------------//
 
-void App::renderCreateTexture2DButtonGui(float width)
+template<typename ResourceType, typename EditorGuiDataType>
+void App::renderCreateResourcePopup
+(
+    const std::string& label,
+    const std::string& popupId,
+    EditorGuiDataType& egd
+)
 {
-    static Texture2DResource::EditorGuiData editorGuiData = {};
-    if (ImGui::Button("Create texture-2D", ImVec2(width, 0)))
-    {
-        ImGui::OpenPopup("##createTexture2DPopup");
-        editorGuiData = {};
-    }
-    if (ImGui::BeginPopup("##createTexture2DPopup"))
-    {
-        ImGui::Text(
-R"(Create a blank texture, useful for e.g., 
-shader data storage via imageLoad and
-imageStore operations. Data written to 
-these textures will not be saved within 
-the project)");
-        ImGui::Separator();
-        Texture2DResource::renderEditorGui(editorGuiData, 11);
-        if (ImGui::Button("Create texture-2D", ImVec2(-1, 0)))
-        {
-            auto egd = editorGuiData;
-            deferredActionBuffer.add
-            (
-                [this, egd]()
-                {
-                    resources.emplace_back
-                    (
-                        Texture2DResource::create
-                        (
-                            egd.resolution.x,
-                            egd.resolution.y,
-                            egd.internalFormat
-                        )
-                    );
-                }
-            );
-        }
-        Helpers::renderTextureMemoryEstimateGui
-        (
-            editorGuiData.nPixels(),
-            editorGuiData.internalFormat,
-            true
-        );
-        ImGui::EndPopup();
-    }
-}
-
-//----------------------------------------------------------------------------//
-
-void App::renderCreateTexture3DButtonGui(float width)
-{
-    static Texture3DResource::EditorGuiData editorGuiData = {};
-    if (ImGui::Button("Create texture-3D", ImVec2(width, 0)))
-    {
-        ImGui::OpenPopup("##createTexture3DPopup");
-        editorGuiData = {};
-    }
-    if (ImGui::BeginPopup("##createTexture3DPopup"))
-    {
-        ImGui::Text(
-R"(Create a blank texture, useful for e.g., 
-shader data storage via imageLoad and
-imageStore operations. Data written to 
-these textures will not be saved within 
-the project)");
-        ImGui::Separator();
-        Texture3DResource::renderEditorGui(editorGuiData, 11);
-        if (ImGui::Button("Create texture-3D", ImVec2(-1, 0)))
-        {
-            auto egd = editorGuiData;
-            deferredActionBuffer.add
-            (
-                [this, egd]()
-                {
-                    resources.emplace_back
-                    (
-                        Texture3DResource::create
-                        (
-                            egd.resolution.x,
-                            egd.resolution.y,
-                            egd.resolution.z,
-                            egd.internalFormat
-                        )
-                    );
-                }
-            );
-        }
-        Helpers::renderTextureMemoryEstimateGui
-        (
-            editorGuiData.nPixels(),
-            editorGuiData.internalFormat,
-            true
-        );
-        ImGui::EndPopup();
-    }
-}
-
-//----------------------------------------------------------------------------//
-
-void App::renderCreateAnimatedTexture2DButtonGui(float width)
-{
-    static AnimatedTexture2DResource::EditorGuiData editorGuiData = {};
-    if (ImGui::Button("Create animation", ImVec2(width, 0)))
-    {
-        ImGui::OpenPopup("##createAnimationPopup");
-        editorGuiData.frameResolution = {0u, 0u};
-    }   
-    if (ImGui::BeginPopup("##createAnimationPopup"))
+    if (ImGui::BeginPopup(popupId.c_str()))
     {
         if 
         (
-            AnimatedTexture2DResource::renderEditorButtonGui
+            ResourceType::renderEditorButtonGui
             (
-                editorGuiData, 
+                egd, 
                 resources, 
-                "Create"
+                label.c_str()
             )
         )
         {
-            auto* egd = &editorGuiData;
             deferredActionBuffer.add
             (
-                [this, egd]()
+                [this, &egd]()
                 {
-                    resources.emplace_back
-                    (
-                        AnimatedTexture2DResource::create
-                        (
-                            egd->unmanagedFrames
-                        )
-                    );
-                    egd->unmanagedFrames.clear();
-                    egd->orderedUnmanagedFrameNames.clear();
+                    resources.emplace_back(ResourceType::create(egd));
+                    egd = {};
                 }
             );
         }
@@ -3188,49 +3209,18 @@ void App::renderCreateAnimatedTexture2DButtonGui(float width)
 
 //----------------------------------------------------------------------------//
 
-void App::renderCreateCubemapButtonGui(float width)
-{
-    static CubemapResource::EditorGuiData editorGuiData = {};
-    if (ImGui::Button("Create cubemap", ImVec2(width, 0)))
-    {
-        ImGui::OpenPopup("##createCubemapPopup");
-        editorGuiData.faceResolution = {0, 0};
-        for (int i=0;i<6;i++)
-            editorGuiData.selectedTextureResources[i] = 
-                WPtr<Texture2DResource>();
-    }   
-    if (ImGui::BeginPopup("##createCubemapPopup"))
-    {
-        if 
-        (
-            CubemapResource::renderEditorButtonGui
-            (
-                editorGuiData, 
-                resources, 
-                "Create"
-            )
-        )
-        {
-            auto egd = editorGuiData;
-            deferredActionBuffer.add
-            (
-                [this, egd]()
-                {
-                    resources.emplace_back
-                    (
-                        CubemapResource::create
-                        (
-                            egd.selectedTextureResources
-                        )
-                    );
-                }
-            );
-        }
-        ImGui::EndPopup();
-    }
-}
-
-//----------------------------------------------------------------------------//
+/*
+╔══════════════════════════════════════════════════════╗
+║                                                      ║
+║  ███████╗██╗  ██╗██████╗  ██████╗ ██████╗ ████████╗  ║
+║  ██╔════╝╚██╗██╔╝██╔══██╗██╔═══██╗██╔══██╗╚══██╔══╝  ║
+║  █████╗   ╚███╔╝ ██████╔╝██║   ██║██████╔╝   ██║     ║
+║  ██╔══╝   ██╔██╗ ██╔═══╝ ██║   ██║██╔══██╗   ██║     ║
+║  ███████╗██╔╝ ██╗██║     ╚██████╔╝██║  ██║   ██║     ║
+║  ╚══════╝╚═╝  ╚═╝╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝     ║
+║                                                      ║
+╚══════════════════════════════════════════════════════╝
+*/
 
 void App::renderExportMenuGui()
 {

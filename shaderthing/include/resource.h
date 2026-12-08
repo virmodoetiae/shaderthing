@@ -158,7 +158,8 @@ public:
     );
     virtual bool           renderSettingsGui
     (
-        const UPtrVector<Resource>& resources
+        const UPtrVector<Resource>& resources,
+        DeferredActionBuffer& dab
     );
     virtual void           renderReplaceButtonGui
     (
@@ -181,6 +182,18 @@ protected:
 
     ManagedResource(Type type) : Resource(type) {}
     DELETE_COPY(ManagedResource)
+
+public:
+
+    // If true, the current contents of this Resource (including any changes
+    // made to them by shaders, e.g., via imageStore) are saved to the project
+    // file and recovered on project load. Else, only its settings (resolution,
+    // internal format, etc.) are saved, and a blank Resource is created on
+    // project load. Set to true whenever contents are loaded from file data or
+    // copied from other Resources, to false when a blank Resource is created,
+    // and freely editable by the user. Ignored by AnimatedTexture2DResource,
+    // which is always saved
+    bool saveContents = true;
 
 public:
 
@@ -277,7 +290,7 @@ public:
     {
         native_->setMinFilterMode(mode);
     }
-    void updateMipmap() override 
+    void updateMipmap() override
     {
         native_->updateMipmap(true);
     }
@@ -326,9 +339,6 @@ public:
 
 class Texture2DResource : public TextureNDResource<vir::TextureBuffer2D>
 {
-    const unsigned char*  rawData_     = nullptr;
-    unsigned int          rawDataSize_ = 0;
-    std::string           originalFileExtension_;
     mutable WPtrVector<Resource>  clientResources_;
     
     Texture2DResource() : TextureNDResource(Type::Texture2D, editorGuiData_) {}
@@ -339,7 +349,7 @@ public:
     static UPtr<Texture2DResource> create(const std::string& filepath);
     static UPtr<Texture2DResource> create
     (
-        const unsigned char* rawData, 
+        const unsigned char* data, 
         unsigned int size
     );
     static UPtr<Texture2DResource> create
@@ -355,23 +365,22 @@ public:
     static UPtr<Texture2DResource> loadFrom(const ObjectIO& io);
     
     bool set(const std::string& filepath);
-    bool set(const unsigned char* rawData, unsigned int size);
+    bool set(const unsigned char* data, unsigned int size);
     bool set(unsigned int width, unsigned int height, InternalFormat format);
     void update(const UpdateArgs& args) override;
     
     void readData(unsigned char*& data, bool allocate=false) const;
     void readData(unsigned int*& data, bool allocate=false) const;
     void readData(float*& data, bool allocate=false) const;
-    const unsigned char* rawData() const {return rawData_;}
-    unsigned int rawDataSize() const {return rawDataSize_;}
-    bool hasRawData() const {return rawData_ != nullptr;}
     
-    const WPtrVector<Resource>& clientResources() const 
+    const WPtrVector<Resource>& clientResources() const
     {
         return clientResources_;
     }
     void addClientResource(WPtr<Resource> resource) const;
-    void removeClientResource(WPtr<Resource> resource) const;
+    // By raw pointer so that it can be called from the destructor of the
+    // client resource, when the WPtrs to it have already expired
+    void removeClientResource(const Resource* resource) const;
 
     // GUI ---------------------------------------------------------------------
 
@@ -387,12 +396,32 @@ public:
         bool renderResolutionEditorGui(int maxSize=4096);
     };
 
+    static UPtr<Texture2DResource> create
+    (
+        const EditorGuiData& egd
+    )
+    {
+        return Texture2DResource::create
+        (
+            egd.resolution.x,
+            egd.resolution.y,
+            egd.internalFormat
+        );
+    }
+
 protected:
 
     EditorGuiData editorGuiData_;
     bool set(TextureNDResource<vir::TextureBuffer2D>::EditorGuiData& edg);
 
 public:
+
+    static bool renderEditorButtonGui
+    (
+        EditorGuiData& egd, 
+        const UPtrVector<Resource>& resources,
+        const std::string& label
+    );
 
     void renderReplaceButtonGui
     (
@@ -409,12 +438,15 @@ class AnimatedTexture2DResource :
     public ManagedResource<vir::AnimatedTextureBuffer2D>, 
     public vir::EnableWeakFromThis<AnimatedTexture2DResource>
 {
-    const unsigned char*                 rawData_               = nullptr;
-    unsigned int                         rawDataSize_           = 0;
-    std::string                          originalFileExtension_ = ".gif";
     std::vector<WPtr<Texture2DResource>> unmanagedFrames_;
-    
+    // Data of the (GIF) file this animation was loaded from, if any, which is
+    // saved as-is to the project file
+    std::vector<unsigned char> initialData_ = {};
+
     AnimatedTexture2DResource() : ManagedResource(Type::AnimatedTexture2D) {}
+
+    // Unregisters this animation as a client of its frames and clears them
+    void releaseFrames();
     AnimatedTexture2DResource(const AnimatedTexture2DResource&)=delete;
     AnimatedTexture2DResource& 
         operator=(const AnimatedTexture2DResource&)=delete;
@@ -429,7 +461,7 @@ public:
     static UPtr<AnimatedTexture2DResource> create(const std::string& filepath);
     static UPtr<AnimatedTexture2DResource> create
     (
-        const unsigned char* rawData, 
+        const unsigned char* data, 
         unsigned int size
     );
     static UPtr<AnimatedTexture2DResource> create
@@ -447,7 +479,7 @@ public:
     );
 
     bool set(const std::string& filepath);
-    bool set(const unsigned char* rawData, unsigned int size);
+    bool set(const unsigned char* data, unsigned int size);
     bool set(const std::vector<WPtr<Texture2DResource>>& animationFrames);
     void update(const UpdateArgs& args) override;
     
@@ -466,8 +498,19 @@ public:
     {
         std::vector<WPtr<Texture2DResource>> unmanagedFrames;
         std::vector<std::string> orderedUnmanagedFrameNames;
-        glm::uvec2 frameResolution = {0, 0};
+        glm::uvec2 frameResolution = {0u, 0u};
     };
+
+    static UPtr<AnimatedTexture2DResource> create
+    (
+        const EditorGuiData& egd
+    )
+    {
+        return AnimatedTexture2DResource::create
+        (
+            egd.unmanagedFrames
+        );
+    }
 
 protected:
 
@@ -496,18 +539,28 @@ class CubemapResource :
     public ManagedResource<vir::CubeMapBuffer>, 
     public vir::EnableWeakFromThis<CubemapResource>
 {
-    std::array<WPtr<Texture2DResource>, 6> unmanagedFaces_;
-    
-    CubemapResource() : ManagedResource(Type::Cubemap) {}
+    CubemapResource(); // : ManagedResource(Type::Cubemap) {}
     DELETE_COPY(CubemapResource)
     
 public:
 
     ~CubemapResource();
 
+    static UPtr<CubemapResource> create(const std::string& filepath);
+    static UPtr<CubemapResource> create
+    (
+        const unsigned char* data, 
+        unsigned int size
+    );
     static UPtr<CubemapResource> create
     (
         const std::array<WPtr<Texture2DResource>, 6>& faces
+    );
+    // Blank cubemap with square faces of side size faceSize
+    static UPtr<CubemapResource> create
+    (
+        unsigned int faceSize,
+        InternalFormat internalFormat
     );
 
     virtual void saveTo(ObjectIO& io) override;
@@ -516,38 +569,88 @@ public:
         const ObjectIO& io,
         const std::vector<UPtr<Resource>>& resources
     );
-    
-    bool set(const std::array<WPtr<Texture2DResource>, 6>& faces);
 
-    const std::array<WPtr<Texture2DResource>, 6>& faces() const 
-    {
-        return unmanagedFaces_;
-    }
+    bool set(const std::string& filepath);
+    bool set(const unsigned char* data, unsigned int size);
+    // Copies the current contents of the faces, which must all be square, of
+    // the same size and of the same internal format
+    bool set(const std::array<WPtr<Texture2DResource>, 6>& faces);
+    bool set(unsigned int faceSize, InternalFormat internalFormat);
 
     // GUI ---------------------------------------------------------------------
 
+    // For the creation of a cubemap from Texture2D faces
     struct EditorGuiData
     {
-        std::array<WPtr<Texture2DResource>, 6> selectedTextureResources;
+        std::array<WPtr<Texture2DResource>, 6> selectedTextureResources{};
         glm::uvec2 faceResolution = {0, 0};
     };
 
+    // For the creation of a blank cubemap
+    struct BlankEditorGuiData
+    {
+        int faceSize = 256;
+        InternalFormat internalFormat = InternalFormat::RGBA_SF_32;
+    };
+
+    static UPtr<CubemapResource> create
+    (
+        const EditorGuiData& egd
+    )
+    {
+        return CubemapResource::create
+        (
+            egd.selectedTextureResources
+        );
+    }
+
+    static UPtr<CubemapResource> create
+    (
+        const BlankEditorGuiData& egd
+    )
+    {
+        return CubemapResource::create
+        (
+            (unsigned int)egd.faceSize,
+            egd.internalFormat
+        );
+    }
+
 protected:
+
+    struct Preview
+    {
+        UPtr<vir::Framebuffer>   buffer;
+        static UPtr<vir::Shader> shader;
+        static UPtr<vir::Quad>   quad;
+    };
+    Preview preview_;
 
     EditorGuiData editorGuiData_;
 
 public:
 
+    void renderPreview();
+
+    unsigned int previewId() const {return preview_.buffer->colorBufferId();}
+
     static bool renderEditorButtonGui
     (
-        EditorGuiData& egd, 
+        EditorGuiData& egd,
+        const UPtrVector<Resource>& resources,
+        const std::string& label
+    );
+
+    static bool renderEditorButtonGui
+    (
+        BlankEditorGuiData& egd,
         const UPtrVector<Resource>& resources,
         const std::string& label
     );
 
     void renderReplaceButtonGui
     (
-        const UPtrVector<Resource>& resources, 
+        const UPtrVector<Resource>& resources,
         DeferredActionBuffer& dab
     ) override;
 };
@@ -561,10 +664,17 @@ class Texture3DResource : public TextureNDResource<vir::TextureBuffer3D>
 
 public:
 
+    // Currently, only from KTX2 files
+    static UPtr<Texture3DResource> create(const std::string& filepath);
     static UPtr<Texture3DResource> create
     (
-        unsigned int width, 
-        unsigned int height, 
+        const unsigned char* data,
+        unsigned int size
+    );
+    static UPtr<Texture3DResource> create
+    (
+        unsigned int width,
+        unsigned int height,
         unsigned int depth,
         InternalFormat internalFormat
     );
@@ -574,6 +684,8 @@ public:
     virtual void saveTo(ObjectIO& io) override;
     static UPtr<Texture3DResource> loadFrom(const ObjectIO& io);
 
+    bool set(const std::string& filepath);
+    bool set(const unsigned char* data, unsigned int size);
     bool set
     (
         unsigned int width, 
@@ -602,10 +714,33 @@ public:
         bool renderResolutionEditorGui(int maxSize=4096);
     };
 
+    static UPtr<Texture3DResource> create
+    (
+        const EditorGuiData& egd
+    )
+    {
+        return Texture3DResource::create
+        (
+            egd.resolution.x,
+            egd.resolution.y,
+            egd.resolution.z,
+            egd.internalFormat
+        );
+    }
+
 protected:
 
     EditorGuiData editorGuiData_;
     bool set(TextureNDResource<vir::TextureBuffer3D>::EditorGuiData& edg);
+
+public:
+
+    static bool renderEditorButtonGui
+    (
+        EditorGuiData& egd, 
+        const UPtrVector<Resource>& resources,
+        const std::string& label
+    );
 
 };
 
@@ -725,7 +860,11 @@ public:
     {
         (*native_)->updateColorBufferMipmap(true);
     }
-    bool renderSettingsGui(const UPtrVector<Resource>& resources) override;
+    bool renderSettingsGui
+    (
+        const UPtrVector<Resource>& resources,
+        DeferredActionBuffer& dab
+    ) override;
 };
 
 }

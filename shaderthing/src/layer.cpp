@@ -234,7 +234,7 @@ UPtr<Layer> Layer::create(unsigned int id, App& app)
 R"(out  vec4      fragColor;
 in      vec2      qc;
 in      vec2      tc;
-uniform sampler2D tx;
+layout(binding=0) uniform sampler2D tx;
 void main(){fragColor = texture(tx, tc);})";
         Layer::RenderState::textureMapperShader =
             vir::Shader::create
@@ -528,7 +528,6 @@ void Layer::rebuildFramebuffers
                 internalFormat
             );
             Layer::RenderState::textureMapperShader->bind();
-            Layer::RenderState::textureMapperShader->setUniformInt("tx", 0);
             framebuffer->bindColorBuffer(0);
             
             // This rendering step is to copy the original framebuffer contents
@@ -598,12 +597,14 @@ std::string Layer::fragmentShaderSourceHeader() const
         app_.sharedUniforms->fragment.uniformBuffer->shaderSource() +
         "\n";
     unsigned int nLines = 0;
+    unsigned int samplerBindingPoint = 0;
     unsigned int imageBindingPoint = 0;
     auto writeResourceUniformsToHeader = []
     (
         const UniformContainer& uniformContainer,
         std::string& header,
         unsigned int& nLines,
+        unsigned int& samplerBindingPoint,
         unsigned int& imageBindingPoint
     )
     {
@@ -645,6 +646,9 @@ std::string Layer::fragmentShaderSourceHeader() const
                     auto resource = u->getValuePtr<Resource>();
                     if (resource == nullptr)
                         break;
+                    header += 
+                        "layout(binding="+std::to_string(samplerBindingPoint++)+
+                        +") ";
                     // This logic should be handled different at the vir:: 
                     // level and exposed via Resource::, not here
                     if (resource->isInternalFormatUnsigned())
@@ -667,6 +671,7 @@ std::string Layer::fragmentShaderSourceHeader() const
         app_.sharedUniforms->fragment,
         header,
         nLines,
+        samplerBindingPoint,
         imageBindingPoint
     );
     writeResourceUniformsToHeader
@@ -674,6 +679,7 @@ std::string Layer::fragmentShaderSourceHeader() const
         fragment,
         header,
         nLines,
+        samplerBindingPoint,
         imageBindingPoint
     );
     header += fragment.uniformBuffer->shaderSource();
@@ -1221,7 +1227,6 @@ void Layer::renderShader
 
     Layer::RenderState::textureMapperShader->bind();
     renderState_.resourceFramebuffer->bindColorBuffer(0);
-    Layer::RenderState::textureMapperShader->setUniformInt("tx", 0);
     globalRendering->submit
     (
         *renderState_.quad, 

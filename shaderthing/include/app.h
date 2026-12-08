@@ -298,15 +298,24 @@ public:
 
     void renderAddResourceButtonGui(int row);
 
-    void renderLoadResourceFromFileButtonGui(float width);
+    template<typename ResourceType>
+    void renderLoadResourceFromFileMenuItemGui
+    (
+        const std::string& text,
+        const std::string& dialogTitle,
+        const std::vector<std::string>& dialogFilters
+    );
 
-    void renderCreateTexture2DButtonGui(float width);
-
-    void renderCreateTexture3DButtonGui(float width);
-
-    void renderCreateAnimatedTexture2DButtonGui(float width);
-
-    void renderCreateCubemapButtonGui(float width);
+    // EditorGuiDataType is any of the editor data types of ResourceType for
+    // which ResourceType provides create and renderEditorButtonGui overloads
+    // (e.g., CubemapResource::EditorGuiData or BlankEditorGuiData)
+    template<typename ResourceType, typename EditorGuiDataType>
+    void renderCreateResourcePopup
+    (
+        const std::string& label,
+        const std::string& popupId,
+        EditorGuiDataType& egd
+    );
 };
 
 //----------------------------------------------------------------------------//

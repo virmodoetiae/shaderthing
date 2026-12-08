@@ -202,20 +202,38 @@ std::string randomString(const unsigned int size)
 
 //----------------------------------------------------------------------------//
 
-unsigned char* readFileContents
+std::vector<unsigned char> readFile(const std::string& filepath)
+{
+    std::ifstream file(filepath, std::ios::binary | std::ios::ate);
+    if (!file)
+        return {};
+    std::streamoff size = file.tellg();
+    if (size <= 0 || uint64_t(size) > UINT32_MAX) // Fail if size > UINT32_MAX
+        return {};
+    std::vector<unsigned char> fileData;
+    fileData.resize(size_t(size));
+    file.seekg(0, std::ios::beg);
+    if (!file.read(reinterpret_cast<char*>(fileData.data()), size))
+        return {};
+    return fileData; // NRVO — no copy, no move
+}
+
+//----------------------------------------------------------------------------//
+
+bool writeFile
 (
-    const std::string& filepath,
-    unsigned int& size
+    const std::string& filepath, 
+    const std::vector<unsigned char>& data
 )
 {
-    std::ifstream dataStream(filepath, std::ios::binary | std::ios::in);
-    dataStream.seekg(0, std::ios::end);
-    size = dataStream.tellg();
-    dataStream.seekg(0, std::ios::beg);
-    unsigned char* data = new unsigned char[size];
-    dataStream.read((char*)data, size);
-    dataStream.close();
-    return data;
+    if (data.size() > UINT32_MAX) // Fail if size > UINT32_MAX
+        return false;
+    std::ofstream file(filepath, std::ios::binary | std::ios::trunc);
+    if (!file)
+        return false;
+    file.write(reinterpret_cast<const char*>(data.data()),
+               static_cast<std::streamsize>(data.size()));
+    return static_cast<bool>(file);
 }
 
 //----------------------------------------------------------------------------//

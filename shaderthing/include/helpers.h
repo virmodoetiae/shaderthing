@@ -59,13 +59,12 @@ std::string appendToFilename(const std::string& filepath, const std::string& s);
 
 std::string randomString(const unsigned int size);
 
-// Returns the raw data of file at filepath and the overall data size. It is
-// your responsibility to de-allocate the returned data, once used, with 
-// delete[]
-unsigned char* readFileContents
+std::vector<unsigned char> readFile(const std::string& filepath);
+
+bool writeFile
 (
     const std::string& filepath,
-    unsigned int& size
+    const std::vector<unsigned char>& data
 );
 
 std::string format(float value, unsigned int precision);

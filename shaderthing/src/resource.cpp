@@ -14,6 +14,7 @@
 */
 
 #include "vir/include/vir.h"
+#include "vir/include/vgraphics/vmisc/vktx2.h"
 
 #include "shaderthing/include/app.h"
 #include "shaderthing/include/filedialog.h"
@@ -38,6 +39,10 @@ const std::map<Resource::Type, const char*> Resource::typeToName =
 Resource::GUI Resource::gui = {};
 
 FileDialog Resource::fileDialog = FileDialog();
+
+UPtr<vir::Shader> CubemapResource::Preview::shader;
+
+UPtr<vir::Quad> CubemapResource::Preview::quad;
 
 //----------------------------------------------------------------------------//
 
@@ -166,12 +171,12 @@ UPtr<Texture2DResource> Texture2DResource::create(const std::string& filepath)
 
 UPtr<Texture2DResource> Texture2DResource::create
 (
-    const unsigned char* rawData, 
+    const unsigned char* data, 
     unsigned int size
 )
 {
     auto resource = UPtr<Texture2DResource>(new Texture2DResource());
-    if (resource->set(rawData, size))
+    if (resource->set(data, size))
         return resource;
     return vir::nullUniquePtr<Texture2DResource>();
 }
@@ -186,17 +191,16 @@ UPtr<Texture2DResource> Texture2DResource::create
 )
 {
     auto resource = UPtr<Texture2DResource>(new Texture2DResource());
-    if (resource->set(width, height, internalFormat))
-        return resource;
-    return vir::nullUniquePtr<Texture2DResource>();
+    if (!resource->set(width, height, internalFormat))
+        return vir::nullUniquePtr<Texture2DResource>();
+    resource->saveContents = false;
+    return resource;
 }
 
 //----------------------------------------------------------------------------//
 
 Texture2DResource::~Texture2DResource()
 {
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
 }
 
 //----------------------------------------------------------------------------//
@@ -212,11 +216,10 @@ void Texture2DResource::saveTo(ObjectIO& io)
     io.write("width", native_->width());
     io.write("height", native_->height());
     io.write("internalFormat", (int)native_->internalFormat());
-    if (rawData_ != nullptr)
-    {
-        io.write("originalFileExtension", originalFileExtension_.c_str());
-        io.write("data", (const char*)rawData_, rawDataSize_, true);
-    }
+    io.write("saveContents", saveContents);
+    std::vector<unsigned char> fileData;
+    if (saveContents && vir::encodeKtx2(*native(), fileData, nullptr))
+        io.write("data", (const char*)fileData.data(), fileData.size(), true);
     io.writeObjectEnd();
 }
 
@@ -225,23 +228,25 @@ void Texture2DResource::saveTo(ObjectIO& io)
 UPtr<Texture2DResource> Texture2DResource::loadFrom(const ObjectIO& io)
 {
     auto resource = UPtr<Texture2DResource>(new Texture2DResource());
-    unsigned int rawDataSize;
-    if (io.hasMember("data"))
+    // The data is either KTX2 data or, in older projects, the data of the
+    // image file the texture was loaded from
+    bool hasData = io.hasMember("data");
+    if (hasData)
     {
-        const char* rawData = io.read("data", true, &rawDataSize);
-        resource->set((unsigned char*)rawData, rawDataSize);
-        resource->originalFileExtension_ = 
-            io.read("originalFileExtension", false);
+        unsigned int dataSize;
+        const char* data = io.read("data", true, &dataSize);
+        resource->set((const unsigned char*)data, dataSize);
     }
     else
     {
         unsigned int width, height;
         width = io.read<unsigned int>("width");
         height = io.read<unsigned int>("height");
-        InternalFormat internalFormat = 
+        InternalFormat internalFormat =
             (InternalFormat)io.read<unsigned int>("internalFormat");
         resource->set(width, height, internalFormat);
     }
+    resource->saveContents = io.readOrDefault<bool>("saveContents", hasData);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));
     resource->setMinFilterMode((FilterMode)io.read<int>("minFilterMode"));
@@ -257,42 +262,33 @@ UPtr<Texture2DResource> Texture2DResource::loadFrom(const ObjectIO& io)
 
 bool Texture2DResource::set(const std::string& filepath)
 {
-    auto native = vir::TextureBuffer2D::create
-    (
-        filepath, 
-        vir::TextureBuffer::InternalFormat::RGBA_UNI_8
-    );
-    if (native == nullptr)
-        return false;
-    unsigned int size;
-    unsigned char* rawData = Helpers::readFileContents(filepath, size);
-    std::string fileExtension = Helpers::fileExtension(filepath);
-    originalFileExtension_ = fileExtension;
-    native_ = std::move(native);
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
-    rawData_ = rawData;
-    rawDataSize_ = size;
-    return true;
+    auto fileData = Helpers::readFile(filepath);
+    return set(fileData.data(), fileData.size());
 }
 
 //----------------------------------------------------------------------------//
 
-bool Texture2DResource::set(const unsigned char* rawData, unsigned int size)
+bool Texture2DResource::set
+(
+    const unsigned char* data,
+    unsigned int size
+)
 {
+    // The file's own channels (RGB as RGBA, as GLSL has no 3-channel image
+    // formats) and components: float for .hdr files, 8-bit normalized for
+    // other images, the file's own for .ktx2 files (e.g., a texture saved
+    // in a project, which thus keeps its format)
     auto native = vir::TextureBuffer2D::create
     (
-        rawData, 
+        data, 
         size,
-        vir::TextureBuffer::defaultInternalFormat(4)
+        InternalFormat::AUTO_NO_RGB
     );
     if (native == nullptr)
         return false;
     native_ = std::move(native);
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
-    rawData_ = rawData;
-    rawDataSize_ = size;
+    // Contents loaded from file data are worth saving by default
+    saveContents = true;
     setThisInClientUniforms();
     return true;
 }
@@ -301,25 +297,21 @@ bool Texture2DResource::set(const unsigned char* rawData, unsigned int size)
 
 bool Texture2DResource::set
 (
-    unsigned int width, 
-    unsigned int height, 
+    unsigned int width,
+    unsigned int height,
     InternalFormat internalFormat
 )
 {
     auto native = vir::TextureBuffer2D::create
     (
-        nullptr, 
-        width, 
-        height, 
+        nullptr,
+        width,
+        height,
         internalFormat
     );
     if (native == nullptr)
         return false;
     native_ = std::move(native);
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
-    rawData_ = nullptr;
-    rawDataSize_ = 0;
     setThisInClientUniforms();
     return true;
 }
@@ -368,12 +360,22 @@ void Texture2DResource::addClientResource(WPtr<Resource> resource) const
 
 //----------------------------------------------------------------------------//
 
-void Texture2DResource::removeClientResource(WPtr<Resource> resource) const
+void Texture2DResource::removeClientResource(const Resource* resource) const
 {
-    auto it = 
-        std::find(clientResources_.begin(), clientResources_.end(), resource);
-    if (it != clientResources_.end())
-        clientResources_.erase(it);
+    // Expired clients are removed as well, for good measure
+    clientResources_.erase
+    (
+        std::remove_if
+        (
+            clientResources_.begin(),
+            clientResources_.end(),
+            [resource](const WPtr<Resource>& client)
+            {
+                return !client.valid() || client.getRaw() == resource;
+            }
+        ),
+        clientResources_.end()
+    );
 }
 
 //----------------------------------------------------------------------------//
@@ -396,7 +398,7 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::create
 
 UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::create
 (
-    const unsigned char* rawData, 
+    const unsigned char* data, 
     unsigned int size
 )
 {
@@ -404,7 +406,7 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::create
     (
         new AnimatedTexture2DResource()
     );
-    if (resource->set(rawData, size))
+    if (resource->set(data, size))
         return resource;
     return vir::nullUniquePtr<AnimatedTexture2DResource>();
 }
@@ -429,56 +431,53 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::create
 
 AnimatedTexture2DResource::~AnimatedTexture2DResource()
 {
-    if (rawData_ != nullptr)
-        delete[] rawData_;
+    releaseFrames();
+}
+
+//----------------------------------------------------------------------------//
+
+void AnimatedTexture2DResource::releaseFrames()
+{
+    for (auto& frame : unmanagedFrames_)
+    {
+        // A frame might have been destroyed already, e.g., when all resources
+        // are destroyed on project closure
+        if (frame.valid())
+            frame->removeClientResource(this);
+    }
+    unmanagedFrames_.clear();
 }
 
 //----------------------------------------------------------------------------//
 
 bool AnimatedTexture2DResource::set(const std::string& filepath)
 {
-    originalFileExtension_ = Helpers::fileExtension(filepath);
-    if (originalFileExtension_ != ".gif")
+    if (Helpers::fileExtension(filepath) != ".gif")
         return false;
-    auto native = vir::AnimatedTextureBuffer2D::create
-    (
-        filepath, 
-        vir::TextureBuffer::InternalFormat::RGBA_UNI_8
-    );
-    if (native == nullptr)
-        return false;
-    unsigned int size;
-    unsigned char* rawData = Helpers::readFileContents(filepath, size);
-    native_ = std::move(native);
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
-    rawData_ = rawData;
-    rawDataSize_ = size;
-    setThisInClientUniforms();
-    return true;
+    auto fileData = Helpers::readFile(filepath);
+    return set(fileData.data(), fileData.size());
 }
 
 //----------------------------------------------------------------------------//
 
 bool AnimatedTexture2DResource::set
 (
-    const unsigned char* rawData, 
+    const unsigned char* data, 
     unsigned int size
 )
 {
     auto native = vir::AnimatedTextureBuffer2D::create
     (
-        rawData,
+        data,
         size,
-        vir::TextureBuffer::defaultInternalFormat(4)
+        InternalFormat::AUTO_NO_RGB
     );
     if (native == nullptr)
         return false;
     native_ = std::move(native);
-    if (rawData_ != nullptr) 
-        delete[] rawData_;
-    rawData_ = rawData;
-    rawDataSize_ = size;
+    releaseFrames();
+    // Copies data to initialData_
+    initialData_ = std::vector<unsigned char>(data, data + size);
     setThisInClientUniforms();
     return true;
 }
@@ -490,18 +489,20 @@ bool AnimatedTexture2DResource::set
     const std::vector<WPtr<Texture2DResource>>& frames
 )
 {
+    // Frames that no longer exist (e.g., not found on project load) are
+    // skipped
+    std::vector<WPtr<Texture2DResource>> validFrames;
     std::vector<vir::TextureBuffer2D*> nativeFrames;
     for(int i=0; i<(int)frames.size(); i++)
     {
         auto frame = frames[i].get();
         if (!frame)
             continue;
-        nativeFrames.emplace_back
-        (
-            // Forgive me father, for I have sinned
-            const_cast<vir::TextureBuffer2D*>(frame->native())
-        );
+        validFrames.emplace_back(frames[i]);
+        nativeFrames.emplace_back(frame->native());
     }
+    if (nativeFrames.empty())
+        return false;
     // Preserve settings if possible
     bool preserveSettings = native_.valid();
     float fps;
@@ -522,12 +523,16 @@ bool AnimatedTexture2DResource::set
     );
     if (native == nullptr)
         return false;
-    unmanagedFrames_.clear();
-    unmanagedFrames_.resize(frames.size());
-    for(int i=0; i<(int)frames.size(); i++)
-        unmanagedFrames_[i] = frames[i];
+    // The native animation only holds raw pointers to the natives of its
+    // frames, so the frames are locked (i.e., they cannot be deleted, replaced,
+    // resized or reformatted) for as long as this animation uses them
+    releaseFrames();
+    WPtr<Resource> weakThis = weakFromThis();
+    unmanagedFrames_ = std::move(validFrames);
+    for (auto& frame : unmanagedFrames_)
+        frame->addClientResource(weakThis);
     native_ = std::move(native);
-    rawDataSize_ = 0;
+    initialData_ = {};
     setThisInClientUniforms();
     if (preserveSettings)
     {
@@ -554,21 +559,24 @@ void AnimatedTexture2DResource::saveTo(ObjectIO& io)
     io.write("animationFrameIndex", native_->frameIndex());
     io.write("animationPaused", isAnimationPaused);
     io.write("animationBoundToGlobalTime", isAnimationBoundToGlobalTime);
-    if // it is a .gif
-    (
-        originalFileExtension_.size() > 0 && 
-        rawData_ != nullptr &&
-        rawDataSize_ > 0
-    )
+    if (initialData_.size() > 0) // it is a .gif
     {
-        io.write("originalFileExtension", originalFileExtension_.c_str());
-        io.write("data", (const char*)rawData_, rawDataSize_, true);
+        io.write
+        (
+            "data", 
+            (const char*)initialData_.data(), 
+            initialData_.size(), 
+            true
+        );
     }
     else // if it is an animation constructed from other resources
     {
         std::vector<std::string> frameNames(unmanagedFrames_.size());
         for (int i=0; i<(int)frameNames.size(); i++)
-            frameNames[i] = unmanagedFrames_[i]->name();
+        {
+            if (unmanagedFrames_[i].valid())
+                frameNames[i] = unmanagedFrames_[i]->name();
+        }
         io.write("frames", frameNames);
     }
     io.writeObjectEnd();
@@ -588,11 +596,9 @@ UPtr<AnimatedTexture2DResource> AnimatedTexture2DResource::loadFrom
     );
     if (io.hasMember("data"))
     {
-        unsigned int rawDataSize;
-        const char* rawData = io.read("data", true, &rawDataSize);
-        resource->set((unsigned char*)rawData, rawDataSize);
-        resource->originalFileExtension_ = 
-            io.read("originalFileExtension", false);
+        unsigned int size;
+        const char* data = io.read("data", true, &size);
+        resource->set((unsigned char*)data, size);
     }
     else
     {
@@ -646,6 +652,87 @@ void AnimatedTexture2DResource::update(const UpdateArgs& args)
 
 //----------------------------------------------------------------------------//
 
+CubemapResource::CubemapResource() : 
+    ManagedResource<vir::CubeMapBuffer>(Type::Cubemap)
+{
+    // Initialize preivew-related static members
+    if (!CubemapResource::Preview::shader.valid())
+    {
+        std::string vertexSource =
+            vir::Shader::currentContextShadingLanguageDirectives() +
+R"(layout(location=0) in vec3 iqc;
+layout(location=1) in vec2 itc;
+out vec2 uv;
+void main()
+{
+    uv = itc;
+    gl_Position = vec4(iqc, 1.0);
+})";
+        std::string fragmentSource =
+            vir::Shader::currentContextShadingLanguageDirectives()+
+R"(in vec2 uv;                 // [0,1]^2 over the whole cross, y up
+out vec4 fragColor;
+layout(binding=0) uniform samplerCube cubemap;
+void main()
+{
+    vec2 g = uv*vec2(4.0, 3.0);
+    ivec2 cell = ivec2(floor(g));
+    vec2 pq = 2.0*fract(g) - 1.0;   // p: right, q: up, both in [-1,1]
+    float p = pq.x, q = pq.y;
+    vec3 dir;
+    if      (cell == ivec2(1,2)) dir = vec3(   p, 1.0,  -q); // +Y
+    else if (cell == ivec2(1,0)) dir = vec3(   p,-1.0,   q); // -Y
+    else if (cell.y == 1)
+    {
+        if      (cell.x == 0)    dir = vec3(-1.0,   q,   p); // -X
+        else if (cell.x == 1)    dir = vec3(   p,   q, 1.0); // +Z
+        else if (cell.x == 2)    dir = vec3( 1.0,   q,  -p); // +X
+        else                     dir = vec3(  -p,   q,-1.0); // -Z
+    }
+    else { fragColor = vec4(0.0); return; }  // empty cell
+    fragColor = textureLod(cubemap, dir, 0);
+})";
+        CubemapResource::Preview::shader =
+            vir::Shader::create
+            (
+                vertexSource,
+                fragmentSource,
+                vir::Shader::ConstructFrom::SourceCode
+            );
+        CubemapResource::Preview::shader->bind();
+        CubemapResource::Preview::shader->setUniformInt("cubemap", 0);
+    }
+    if (!CubemapResource::Preview::quad.valid())
+        CubemapResource::Preview::quad = UPtr<vir::Quad>(new vir::Quad(2,2,0));
+    preview_.buffer = vir::Framebuffer::create(256,192);
+}
+
+//----------------------------------------------------------------------------//
+
+UPtr<CubemapResource> CubemapResource::create(const std::string& filepath)
+{
+    auto resource = UPtr<CubemapResource>(new CubemapResource());
+    if (resource->set(filepath))
+        return resource;
+    return vir::nullUniquePtr<CubemapResource>();
+}
+
+//----------------------------------------------------------------------------//
+
+UPtr<CubemapResource> CubemapResource::create
+(
+    const unsigned char* data, 
+    unsigned int size
+)
+{
+    auto resource = UPtr<CubemapResource>(new CubemapResource());
+    if (resource->set(data, size))
+        return resource;
+    return vir::nullUniquePtr<CubemapResource>();
+}
+
+//----------------------------------------------------------------------------//
+
 UPtr<CubemapResource> CubemapResource::create
 (
     const std::array<WPtr<Texture2DResource>, 6>& faces
@@ -661,14 +748,50 @@ UPtr<CubemapResource> CubemapResource::create
 
 //----------------------------------------------------------------------------//
 
+UPtr<CubemapResource> CubemapResource::create
+(
+    unsigned int faceSize,
+    InternalFormat internalFormat
+)
+{
+    auto resource = UPtr<CubemapResource>(new CubemapResource());
+    if (!resource->set(faceSize, internalFormat))
+        return vir::nullUniquePtr<CubemapResource>();
+    resource->saveContents = false;
+    return resource;
+}
+
+//----------------------------------------------------------------------------//
+
 CubemapResource::~CubemapResource()
 {
-    auto thisWPtr = weakFromThis();
-    for (auto& r : unmanagedFaces_)
-    {
-        if (r.valid())
-            r->removeClientResource(thisWPtr);
-    }
+}
+
+//----------------------------------------------------------------------------//
+
+bool CubemapResource::set(const std::string& filepath)
+{
+    auto fileData = Helpers::readFile(filepath);
+    return set(fileData.data(), fileData.size());
+}
+
+//----------------------------------------------------------------------------//
+
+bool CubemapResource::set(const unsigned char* data, unsigned int size)
+{
+    auto native = vir::CubeMapBuffer::create
+    (
+        data, 
+        size,
+        InternalFormat::AUTO_NO_RGB
+    );
+    if (native == nullptr)
+        return false;
+    native_ = std::move(native);
+    // Contents loaded from file data are worth saving by default
+    saveContents = true;
+    setThisInClientUniforms();
+    return true;
 }
 
 //----------------------------------------------------------------------------//
@@ -683,18 +806,59 @@ bool CubemapResource::set
     {
         auto& face = faces[i];
         if (!face.valid())
-            return false; 
+            return false;
         nativeFaces[i] = face->native();
     }
     if (!vir::CubeMapBuffer::validFaces(nativeFaces))
         return false;
-    const unsigned char* nativeFaceData[6];
-    unsigned int sizes[6]; //= faces[0]->rawDataSize();
+    const InternalFormat internalFormat = nativeFaces[0]->internalFormat();
+    for (int i=1; i<6; i++)
+        if (nativeFaces[i]->internalFormat() != internalFormat)
+            return false;
+    // Read back the current contents of each face (thus including blank faces
+    // or faces modified by shaders), as raw texels of the shared internal
+    // format
+    const unsigned int faceSize = nativeFaces[0]->width();
+    const size_t rowSize =
+        size_t(faceSize)*
+        vir::TextureBuffer::internalFormatToBytes.at(internalFormat);
+    std::vector<unsigned char> faceData[6];
+    const unsigned char* faceDataPtrs[6];
     for (int i=0; i<6; i++)
     {
-        auto& face = faces[i];
-        nativeFaceData[i] = face->rawData();
-        sizes[i] = face->rawDataSize();
+        auto face = faces[i]->native();
+        faceData[i].resize(rowSize*faceSize);
+        switch (face->dataType())
+        {
+            case DataType::UnsignedChar :
+            {
+                unsigned char* data = faceData[i].data();
+                face->readData(data);
+                break;
+            }
+            case DataType::UnsignedInt :
+            {
+                unsigned int* data = (unsigned int*)faceData[i].data();
+                face->readData(data);
+                break;
+            }
+            case DataType::Float :
+            {
+                float* data = (float*)faceData[i].data();
+                face->readData(data);
+                break;
+            }
+        }
+        // 2D textures are read back bottom row first, while cubemap faces
+        // start from their top row
+        for (unsigned int row=0; row<faceSize/2; row++)
+            std::swap_ranges
+            (
+                faceData[i].begin() + row*rowSize,
+                faceData[i].begin() + (row+1)*rowSize,
+                faceData[i].begin() + (faceSize-1-row)*rowSize
+            );
+        faceDataPtrs[i] = faceData[i].data();
     }
     bool preserveSettings = native_.valid();
     FilterMode filterModes[2] = {};
@@ -705,21 +869,16 @@ bool CubemapResource::set
     }
     auto native = vir::CubeMapBuffer::create
     (
-        nativeFaceData, 
-        sizes, 
-        vir::TextureBuffer::InternalFormat::RGBA_UNI_8
+        faceDataPtrs,
+        faceSize,
+        faceSize,
+        internalFormat
     );
     if (native == nullptr)
         return false;
     native_ = std::move(native);
-    auto thisWPtr = weakFromThis();
-    for (int i=0; i<6; i++)
-    {
-        if (unmanagedFaces_[i].valid())
-            unmanagedFaces_[i]->removeClientResource(thisWPtr);
-        unmanagedFaces_[i] = faces[i];
-        unmanagedFaces_[i]->addClientResource(thisWPtr);
-    }
+    // Contents copied from other resources are worth saving by default
+    saveContents = true;
     setThisInClientUniforms();
     if (preserveSettings)
     {
@@ -731,21 +890,37 @@ bool CubemapResource::set
 
 //----------------------------------------------------------------------------//
 
+bool CubemapResource::set(unsigned int faceSize, InternalFormat internalFormat)
+{
+    const unsigned char* faceData[6] = {};
+    auto native = vir::CubeMapBuffer::create
+    (
+        faceData,
+        faceSize,
+        faceSize,
+        internalFormat
+    );
+    if (native == nullptr)
+        return false;
+    native_ = std::move(native);
+    setThisInClientUniforms();
+    return true;
+}
+
+//----------------------------------------------------------------------------//
+
 void CubemapResource::saveTo(ObjectIO& io)
 {
-    for (int i=0; i<6; i++)
-    {
-        if (!unmanagedFaces_[i].valid())
-            return;
-    }
     io.writeObjectStart(name().c_str());
     io.write("type", Resource::typeToName.at(type_));
     io.write("magFilterMode", (int)magFilterMode());
     io.write("minFilterMode", (int)minFilterMode());
-    std::vector<std::string> faceNames(6);
-    for (int i=0; i<6; i++)
-        faceNames[i] = unmanagedFaces_[i]->name();
-    io.write("faces", faceNames);
+    io.write("faceSize", native_->width());
+    io.write("internalFormat", (int)native_->internalFormat());
+    io.write("saveContents", saveContents);
+    std::vector<unsigned char> fileData;
+    if (saveContents && vir::encodeKtx2(*native(), fileData, nullptr))
+        io.write("data", (const char*)fileData.data(), fileData.size(), true);
     io.writeObjectEnd();
 }
 
@@ -758,26 +933,45 @@ UPtr<CubemapResource> CubemapResource::loadFrom
 )
 {
     auto resource = UPtr<CubemapResource>(new CubemapResource());
-    auto faceNames = io.read<std::vector<std::string>>("faces");
-    std::array<WPtr<Texture2DResource>, 6> referencedResources;
-    int i = 0;
-    for (auto& faceName : faceNames)
+    if (io.hasMember("data"))
     {
-        for (auto& r : resources)
-        {
-            if (!r.valid())
-                continue;
-            if 
-            (
-                r->name() == faceName && 
-                r->type() == Resource::Type::Texture2D
-            )
-                referencedResources[i] = r.getWeakAs<Texture2DResource>();
-        }
-        ++i;
+        unsigned int dataSize;
+        const char* data = io.read("data", true, &dataSize);
+        resource->set((const unsigned char*)data, dataSize);
     }
-    resource->set(referencedResources);
-
+    else if (io.hasMember("faceSize"))
+    {
+        resource->set
+        (
+            io.read<unsigned int>("faceSize"),
+            (InternalFormat)io.read<unsigned int>("internalFormat")
+        );
+    }
+    else if (io.hasMember("faces")) // Older projects
+    {
+        auto faceNames = io.read<std::vector<std::string>>("faces");
+        std::array<WPtr<Texture2DResource>, 6> referencedResources;
+        int i = 0;
+        for (auto& faceName : faceNames)
+        {
+            for (auto& r : resources)
+            {
+                if (!r.valid())
+                    continue;
+                if 
+                (
+                    r->name() == faceName && 
+                    r->type() == Resource::Type::Texture2D
+                )
+                    referencedResources[i] = r.getWeakAs<Texture2DResource>();
+            }
+            ++i;
+        }
+        resource->set(referencedResources);
+    }
+    // Cubemaps of older projects, built from faces, own their contents now,
+    // which are thus saved
+    resource->saveContents = io.readOrDefault<bool>("saveContents", true);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));
     resource->setMinFilterMode((FilterMode)io.read<int>("minFilterMode"));
@@ -786,18 +980,60 @@ UPtr<CubemapResource> CubemapResource::loadFrom
 
 //----------------------------------------------------------------------------//
 
+void CubemapResource::renderPreview()
+{
+    static auto* renderer = vir::Renderer::instance();
+    bind(0);
+    renderer->setBlending(false);
+    renderer->submit
+    (
+        *Preview::quad.get(), 
+        Preview::shader.get(),
+        preview_.buffer.get()
+    );
+    renderer->setBlending(true);
+    preview_.buffer->unbind();
+}
+
+//----------------------------------------------------------------------------//
+
+UPtr<Texture3DResource> Texture3DResource::create(const std::string& filepath)
+{
+    auto resource = UPtr<Texture3DResource>(new Texture3DResource());
+    if (resource->set(filepath))
+        return resource;
+    return vir::nullUniquePtr<Texture3DResource>();
+}
+
+//----------------------------------------------------------------------------//
+
 UPtr<Texture3DResource> Texture3DResource::create
 (
-    unsigned int width, 
-    unsigned int height, 
+    const unsigned char* data,
+    unsigned int size
+)
+{
+    auto resource = UPtr<Texture3DResource>(new Texture3DResource());
+    if (resource->set(data, size))
+        return resource;
+    return vir::nullUniquePtr<Texture3DResource>();
+}
+
+//----------------------------------------------------------------------------//
+
+UPtr<Texture3DResource> Texture3DResource::create
+(
+    unsigned int width,
+    unsigned int height,
     unsigned int depth,
     InternalFormat internalFormat
 )
 {
     auto resource = UPtr<Texture3DResource>(new Texture3DResource());
-    if (resource->set(width, height, depth, internalFormat))
-        return resource;
-    return vir::nullUniquePtr<Texture3DResource>();
+    if (!resource->set(width, height, depth, internalFormat))
+        return vir::nullUniquePtr<Texture3DResource>();
+    resource->saveContents = false;
+    return resource;
 }
 
 //----------------------------------------------------------------------------//
@@ -809,9 +1045,37 @@ Texture3DResource::~Texture3DResource()
 
 //----------------------------------------------------------------------------//
 
+bool Texture3DResource::set(const std::string& filepath)
+{
+    auto fileData = Helpers::readFile(filepath);
+    return set(fileData.data(), fileData.size());
+}
+
+//----------------------------------------------------------------------------//
+
+bool Texture3DResource::set(const unsigned char* data, unsigned int size)
+{
+    // Currently, only KTX2 data is supported by vir, whose own format is kept
+    auto native = vir::TextureBuffer3D::create
+    (
+        data,
+        size,
+        InternalFormat::AUTO_NO_RGB
+    );
+    if (native == nullptr)
+        return false;
+    native_ = std::move(native);
+    // Contents loaded from file data are worth saving by default
+    saveContents = true;
+    setThisInClientUniforms();
+    return true;
+}
+
+//----------------------------------------------------------------------------//
+
 bool Texture3DResource::set
 (
-    unsigned int width, 
+    unsigned int width,
     unsigned int height, 
     unsigned int depth, 
     InternalFormat internalFormat
@@ -846,6 +1110,10 @@ void Texture3DResource::saveTo(ObjectIO& io)
     io.write("height", native_->height());
     io.write("depth", native_->depth());
     io.write("internalFormat", (int)native_->internalFormat());
+    io.write("saveContents", saveContents);
+    std::vector<unsigned char> fileData;
+    if (saveContents && vir::encodeKtx2(*native(), fileData, nullptr))
+        io.write("data", (const char*)fileData.data(), fileData.size(), true);
     io.writeObjectEnd();
 }
 
@@ -854,15 +1122,24 @@ void Texture3DResource::saveTo(ObjectIO& io)
 UPtr<Texture3DResource> Texture3DResource::loadFrom(const ObjectIO& io)
 {
     auto resource = UPtr<Texture3DResource>(new Texture3DResource());
-    
-    unsigned int width, height, depth;
-    width = io.read<unsigned int>("width");
-    height = io.read<unsigned int>("height");
-    depth = io.read<unsigned int>("depth");
-    InternalFormat internalFormat = 
-        (InternalFormat)io.read<unsigned int>("internalFormat");
-    resource->set(width, height, depth, internalFormat);
-
+    bool hasData = io.hasMember("data");
+    if (hasData)
+    {
+        unsigned int dataSize;
+        const char* data = io.read("data", true, &dataSize);
+        resource->set((const unsigned char*)data, dataSize);
+    }
+    else
+    {
+        unsigned int width, height, depth;
+        width = io.read<unsigned int>("width");
+        height = io.read<unsigned int>("height");
+        depth = io.read<unsigned int>("depth");
+        InternalFormat internalFormat =
+            (InternalFormat)io.read<unsigned int>("internalFormat");
+        resource->set(width, height, depth, internalFormat);
+    }
+    resource->saveContents = io.readOrDefault<bool>("saveContents", hasData);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));
     resource->setMinFilterMode((FilterMode)io.read<int>("minFilterMode"));
