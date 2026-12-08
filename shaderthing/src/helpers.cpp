@@ -22,7 +22,6 @@
 
 #include "vir/include/vir.h"
 
-#include "shaderthing/include/app.h"
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 

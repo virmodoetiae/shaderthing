@@ -17,9 +17,6 @@
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
 
-#include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
-#include "thirdparty/icons/IconsFontAwesome5.h"
-
 namespace ShaderThing
 {
 

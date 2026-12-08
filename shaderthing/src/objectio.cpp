@@ -19,8 +19,6 @@
 #include "thirdparty/rapidjson/include/rapidjson/writer.h"
 #include "thirdparty/rapidjson/include/rapidjson/prettywriter.h"
 
-#include "vir/include/vir.h"
-
 #include "shaderthing/include/objectio.h"
 
 namespace ShaderThing

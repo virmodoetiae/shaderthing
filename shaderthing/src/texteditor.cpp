@@ -18,10 +18,7 @@
 #include <regex>
 
 #include "thirdparty/imgui/imgui.h"
-#include "thirdparty/imgui/imgui_internal.h"
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
-
-#include "vir/include/vir.h"
 
 #include "shaderthing/include/statusbar.h"
 #include "shaderthing/include/texteditor.h"

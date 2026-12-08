@@ -15,8 +15,6 @@
 
 #include "thirdparty/icons/IconsFontAwesome5.h"
 #include "thirdparty/imgui/imgui.h"
-#include "thirdparty/imgui/imgui_extensions.h"
-#include "thirdparty/imgui/imgui_internal.h"
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"
 
 #include "vir/include/vir.h"
@@ -24,8 +22,6 @@
 #include "shaderthing/include/app.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/postprocess.h"
-#include "shaderthing/include/sharedstorage.h"
-#include "shaderthing/include/shareduniforms.h"
 
 namespace ShaderThing
 {

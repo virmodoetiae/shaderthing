@@ -14,8 +14,6 @@
 */
 
 #include "shaderthing/include/postprocess.h"
-#include "shaderthing/include/layer.h"
-#include "shaderthing/include/objectio.h"
 #include "shaderthing/include/helpers.h"
 
 #include "thirdparty/imgui/misc/cpp/imgui_stdlib.h"

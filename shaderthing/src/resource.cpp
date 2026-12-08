@@ -16,7 +16,6 @@
 #include "vir/include/vir.h"
 #include "vir/include/vgraphics/vmisc/vktx2.h"
 
-#include "shaderthing/include/app.h"
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
