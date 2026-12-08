@@ -44,9 +44,15 @@ bool renderInternalFormatSelectorGui(InternalFormat& internalFormat)
     // limitations so they are omitted
     static constexpr InternalFormat supportedFormats[] =
     {
-        InternalFormat::R_UI_32,    InternalFormat::R_SF_32,
-        InternalFormat::RG_UI_32,   InternalFormat::RG_SF_32,
-        InternalFormat::RGBA_UI_32, InternalFormat::RGBA_SF_32
+        InternalFormat::R_UNI_8,
+        InternalFormat::R_UI_32,
+        InternalFormat::R_SF_32,
+        InternalFormat::RG_UNI_8,
+        InternalFormat::RG_UI_32,
+        InternalFormat::RG_SF_32,
+        InternalFormat::RGBA_UNI_8,
+        InternalFormat::RGBA_UI_32,
+        InternalFormat::RGBA_SF_32
     };
     const auto& names = vir::TextureBuffer2D::internalFormatToName;
     if
@@ -100,18 +106,17 @@ are saved, and it is blank when the project is loaded)");
 
 }
 
-bool Resource::renderActionsButtonGui
+void Resource::renderActionsButtonGui
 (
-    UPtrVector<Resource>& resources, 
+    UPtrVector<Resource>& resources,
     DeferredActionBuffer& dab
 )
 {
-    bool requestRecompilation = false;
     if (ImGui::Button(ICON_FA_COG, ImVec2(-1,0)))
         ImGui::OpenPopup("##resourceSettings");
-    if 
+    if
     (
-        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && 
+        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) &&
         ImGui::BeginTooltip()
     )
     {
@@ -120,27 +125,178 @@ bool Resource::renderActionsButtonGui
     }
     if (ImGui::BeginPopup("##resourceSettings"))
     {
-        requestRecompilation = renderSettingsGui(resources, dab);
-        if (type_ != Resource::Type::Framebuffer)
-            renderReplaceButtonGui(resources, dab);
+        renderSettingsGui(resources, dab);
         ImGui::EndPopup();
     }
-    return requestRecompilation;
 }
 
 //----------------------------------------------------------------------------//
 
-bool Resource::renderSettingsGui
+void Resource::renderSettingsGui
 (
     const UPtrVector<Resource>& resources,
     DeferredActionBuffer& dab
 )
 {
-    bool requestRecompilation = false;
     auto size = ImVec2(15*ImGui::GetFontSize(), 0);
+
+    // Settings stored in the templated base classes of the resource types
+    bool* saveContents = nullptr;
+    bool* autoUpdateMipmap = nullptr;
+    switch (type_)
+    {
+        case Resource::Type::Texture2D :
+        {
+            auto texture = (Texture2DResource*)this;
+            saveContents = &texture->saveContents;
+            autoUpdateMipmap = &texture->autoUpdateMipmap;
+            break;
+        }
+        case Resource::Type::Texture3D :
+        {
+            auto texture = (Texture3DResource*)this;
+            saveContents = &texture->saveContents;
+            autoUpdateMipmap = &texture->autoUpdateMipmap;
+            break;
+        }
+        case Resource::Type::Cubemap :
+        {
+            auto cubemap = (CubemapResource*)this;
+            saveContents = &cubemap->saveContents;
+            autoUpdateMipmap = &cubemap->autoUpdateMipmap;
+            break;
+        }
+        case Resource::Type::AnimatedTexture2D :
+        {
+            auto animation = (AnimatedTexture2DResource*)this;
+            autoUpdateMipmap = &animation->autoUpdateMipmap;
+            break;
+        }
+        default :
+            break;
+    }
+
+    // Sampling ----------------------------------------------------------------
+
+    ImGui::SeparatorText("Sampling");
+    // Cubemaps are sampled by direction, so wrap modes are not exposed
+    int nWrapModes =
+        type_ == Resource::Type::Cubemap ? 0 :
+        type_ == Resource::Type::Texture3D ? 3 : 2;
+    static const char* wrapModeLabels[3] =
+    {
+        "Texture wrap mode H ",
+        "Texture wrap mode V ",
+        "Texture wrap mode D "
+    };
+    for (int i=0; i<nWrapModes; i++)
+    {
+        ImGui::PushID(i);
+        ImGui::TextUnformatted(wrapModeLabels[i]);
+        ImGui::SameLine();
+        ImGui::PushItemWidth(-1);
+        if
+        (
+            ImGui::BeginCombo
+            (
+                "##bufferWrapModeCombo",
+                vir::TextureBuffer::wrapModeToName.at(wrapMode(i)).c_str()
+            )
+        )
+        {
+            for (auto e:vir::TextureBuffer::wrapModeToName)
+                if (ImGui::Selectable(e.second.c_str()))
+                    setWrapMode(i, e.first);
+            ImGui::EndCombo();
+        }
+        ImGui::PopItemWidth();
+        ImGui::PopID();
+    }
+    ImGui::Text("Texture mag. filter ");
+    ImGui::SameLine();
+    ImGui::PushItemWidth(-1);
+    if
+    (
+        ImGui::BeginCombo
+        (
+            "##bufferMagModeCombo",
+            vir::TextureBuffer::filterModeToName.at(magFilterMode()).c_str()
+        )
+    )
+    {
+        for (auto e : vir::TextureBuffer::filterModeToName)
+        {
+            // Mipmap filters are for min only,
+            // no effect on mag, hence they
+            // are skipped here
+            if
+            (
+                e.first !=
+                vir::TextureBuffer::FilterMode::Nearest &&
+                e.first !=
+                vir::TextureBuffer::FilterMode::Linear
+            )
+                continue;
+            if (ImGui::Selectable(e.second.c_str()))
+                setMagFilterMode(e.first);
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PopItemWidth();
+    ImGui::Text("Texture min. filter ");
+    ImGui::SameLine();
+    ImGui::PushItemWidth(-1);
+    if
+    (
+        ImGui::BeginCombo
+        (
+            "##bufferMinModeCombo",
+            vir::TextureBuffer::filterModeToName.at(minFilterMode()).c_str()
+        )
+    )
+    {
+        for (auto e : vir::TextureBuffer::filterModeToName)
+        {
+            if
+            (
+                isInternalFormatUnsigned() &&
+                e.first != FilterMode::Linear &&
+                e.first != FilterMode::Nearest
+            )
+                continue;
+            if (ImGui::Selectable(e.second.c_str()))
+                setMinFilterMode(e.first);
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PopItemWidth();
+    bool usesMipmap =
+        minFilterMode() != FilterMode::Nearest &&
+        minFilterMode() != FilterMode::Linear;
+    if (usesMipmap && autoUpdateMipmap != nullptr)
+    {
+        ImGui::Text("Auto mipmap update  ");
+        ImGui::SameLine();
+        ImGui::Checkbox("##autoMipmapUpdate", autoUpdateMipmap);
+        // No manual mipmap update button for animation-type resources
+        // because it just does not make much sense (also, the way it's
+        // currently implemented in vir, it only updates the current
+        // animation frame)
+        if
+        (
+            type_ != Resource::Type::AnimatedTexture2D &&
+            !(*autoUpdateMipmap) &&
+            ImGui::Button("Update mipmap", ImVec2(-1, 0))
+        )
+            updateMipmap();
+    }
+
+    // Animation ---------------------------------------------------------------
+
     if (type_ == Resource::Type::AnimatedTexture2D)
     {
-        auto animation = 
+        ImGui::SeparatorText("Animation");
+        auto animation =
             (AnimatedTexture2DResource*)this;
         auto nativeAnimation = animation->native();
         unsigned int frameIndex = nativeAnimation->frameIndex();
@@ -149,7 +305,7 @@ bool Resource::renderSettingsGui
         ImGui::SameLine();
         ImGui::BeginDisabled();
         ImGui::Button
-        (   
+        (
             std::to_string(frameIndex+1).c_str(),
             ImVec2(size.x/3.25, 0)
         );
@@ -158,7 +314,7 @@ bool Resource::renderSettingsGui
         ImGui::Text("/ %d", nFrames);
         ImGui::Text("Animation timing    ");
         ImGui::SameLine();
-        if 
+        if
         (
             ImGui::Button
             (
@@ -169,41 +325,41 @@ bool Resource::renderSettingsGui
             )
         )
         {
-            animation->isAnimationBoundToGlobalTime = 
+            animation->isAnimationBoundToGlobalTime =
                 !animation->isAnimationBoundToGlobalTime;
         }
         if (animation->isAnimationBoundToGlobalTime)
             ImGui::BeginDisabled();
         ImGui::Text("Animation controls  ");
         ImGui::SameLine();
-        if 
+        if
         (
             ImGui::Button
             (
-                ICON_FA_STEP_BACKWARD, 
+                ICON_FA_STEP_BACKWARD,
                 ImVec2(size.x/3.25, 0)
             )
         )
             nativeAnimation->previousFrame(); // Step backwards
         ImGui::SameLine();
-        if 
+        if
         (
             ImGui::Button
             (
-                animation->isAnimationPaused ? 
-                ICON_FA_PLAY : 
+                animation->isAnimationPaused ?
+                ICON_FA_PLAY :
                 ICON_FA_PAUSE,
                 ImVec2(size.x/3.25, 0)
             )
         )
-            animation->isAnimationPaused = 
+            animation->isAnimationPaused =
                 !animation->isAnimationPaused;
         ImGui::SameLine();
-        if 
+        if
         (
             ImGui::Button
             (
-                ICON_FA_STEP_FORWARD, 
+                ICON_FA_STEP_FORWARD,
                 ImVec2(-1, 0)
             )
         )
@@ -214,7 +370,7 @@ bool Resource::renderSettingsGui
         ImGui::SameLine();
         float fps(nativeAnimation->fps());
         ImGui::PushItemWidth(size.x);
-        if 
+        if
         (
             ImGui::DragFloat
             (
@@ -233,8 +389,7 @@ bool Resource::renderSettingsGui
         ImGui::Text("Animation duration  ");
         ImGui::SameLine();
         float duration(nativeAnimation->duration());
-        ImGui::PushItemWidth(size.x);
-        if 
+        if
         (
             ImGui::DragFloat
             (
@@ -252,165 +407,53 @@ bool Resource::renderSettingsGui
         }
         ImGui::PopItemWidth();
     }
-    //else
-    //    size.x = -1;
-    std::string selectedWrapModeX = "";
-    std::string selectedWrapModeY = "";
-    std::string selectedMagFilterMode = "";
-    std::string selectedMinFilterMode = "";
-    selectedWrapModeX=vir::TextureBuffer::wrapModeToName.at
-    (
-        wrapMode(0)
-    );
-    selectedWrapModeY=vir::TextureBuffer::wrapModeToName.at
-    (
-        wrapMode(1)
-    );
-    selectedMagFilterMode = 
-        vir::TextureBuffer::filterModeToName.at
-        (
-            magFilterMode()
-        );
-    selectedMinFilterMode = 
-        vir::TextureBuffer::filterModeToName.at
-        (
-            minFilterMode()
-        );
-    if (type_ != Resource::Type::Cubemap)
-    {
-        ImGui::Text("Texture wrap mode H ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(size.x);
-        if 
-        (
-            ImGui::BeginCombo
-            (
-                "##bufferWrapModeXCombo",
-                selectedWrapModeX.c_str()
-            )
-        )
-        {
-            for (auto e:vir::TextureBuffer::wrapModeToName)
-                if (ImGui::Selectable(e.second.c_str()))
-                    setWrapMode(0, e.first);
-            ImGui::EndCombo();
-        }
-        ImGui::PopItemWidth();
-        ImGui::Text("Texture wrap mode V ");
-        ImGui::SameLine();
-        ImGui::PushItemWidth(size.x);
-        if 
-        (
-            ImGui::BeginCombo
-            (
-                "##bufferWrapModeYCombo",
-                selectedWrapModeY.c_str()
-            )
-        )
-        {
-            for (auto e:vir::TextureBuffer::wrapModeToName)
-                if (ImGui::Selectable(e.second.c_str()))
-                    setWrapMode(1, e.first);
-            ImGui::EndCombo();
-        }
-        ImGui::PopItemWidth();
-    }
-    ImGui::Text("Texture mag. filter ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(size.x);
-    if 
-    (
-        ImGui::BeginCombo
-        (
-            "##bufferMagModeCombo",
-            selectedMagFilterMode.c_str()
-        )
-    )
-    {
-        for (auto e : vir::TextureBuffer::filterModeToName)
-        {
-            // Mipmap filters are for min only,
-            // no effect on mag, hence they 
-            // are skipped here
-            if
-            (
-                e.first != 
-                vir::TextureBuffer::FilterMode::Nearest &&
-                e.first != 
-                vir::TextureBuffer::FilterMode::Linear
-            )
-                continue;
-            if (ImGui::Selectable(e.second.c_str()))
-                setMagFilterMode(e.first);
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
 
-    ImGui::Text("Texture min. filter ");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(size.x);
-    if 
-    (
-        ImGui::BeginCombo
-        (
-            "##bufferMinModeCombo",
-            selectedMinFilterMode.c_str()
-        )
-    )
+    // Size & format -----------------------------------------------------------
+
+    switch (type_)
     {
-        for (auto e : vir::TextureBuffer::filterModeToName)
+        case Resource::Type::Texture2D :
         {
-            if 
-            (
-                isInternalFormatUnsigned() &&
-                e.first != FilterMode::Linear && 
-                e.first != FilterMode::Nearest
-            )
-                continue;
-            if (ImGui::Selectable(e.second.c_str()))
-                setMinFilterMode(e.first);
+            ImGui::SeparatorText("Size & format");
+            auto texture = (Texture2DResource*)this;
+            // Locked while used by other resources (i.e., animations), which
+            // hold pointers to the native texture
+            bool disabled = texture->clientResources().size() > 0;
+            if (disabled)
+                ImGui::BeginDisabled();
+            texture->renderResizeOrReformatGui();
+            if (disabled)
+                ImGui::EndDisabled();
+            break;
         }
-        ImGui::EndCombo();
+        case Resource::Type::Texture3D :
+            ImGui::SeparatorText("Size & format");
+            ((Texture3DResource*)this)->renderResizeOrReformatGui();
+            break;
+        case Resource::Type::Cubemap :
+            ImGui::SeparatorText("Size & format");
+            ((CubemapResource*)this)->renderResizeOrReformatGui();
+            break;
+        default :
+            break;
     }
-    ImGui::PopItemWidth();
-    bool usesMipmap = 
-        minFilterMode() != FilterMode::Nearest &&
-        minFilterMode() != FilterMode::Linear;
+
+    // Contents ----------------------------------------------------------------
+
+    ImGui::SeparatorText("Contents");
+    if (saveContents != nullptr)
+        renderSaveContentsGui(*saveContents);
+    renderReplaceButtonGui(resources, dab);
     if (type_ == Resource::Type::Texture2D)
     {
         auto texture = (Texture2DResource*)this;
-        auto clientResources = texture->clientResources();
-        if (usesMipmap)
-        {
-            ImGui::Text("Auto mipmap update  ");
-            ImGui::SameLine();
-            ImGui::Checkbox
-            (
-                "##autoMipmapUpdate", 
-                &(texture->autoUpdateMipmap)
-            );
-            if 
-            (
-                !texture->autoUpdateMipmap && 
-                ImGui::Button("Update mipmap", ImVec2(-1, 0))
-            )
-                texture->updateMipmap();
-        }
-        renderSaveContentsGui(texture->saveContents);
-        bool disabled = clientResources.size() > 0;
-        if (disabled)
-            ImGui::BeginDisabled();
-        requestRecompilation = texture->renderResizeOrReformatGui();
-        if (disabled)
-            ImGui::EndDisabled();
         if (ImGui::Button("Export", {-1, 0}))
         {
             Resource::fileDialog.runSaveFileDialog
             (
                 "Save image to",
                 {
-                    "Image files (.png,.jpg,.jpeg,.bmp,.ktx2)", 
+                    "Image files (.png,.jpg,.jpeg,.bmp,.ktx2)",
                     "*.png *.jpg *.jpeg *.bmp *.ktx2"
                 }
             );
@@ -427,7 +470,7 @@ bool Resource::renderSettingsGui
                         vir::encodeKtx2(*texture->native(), fileData, &error);
                         Helpers::writeFile(filepath, fileData);
                         return;
-                    } 
+                    }
                     // Else can be managed via stbi. The data read back has
                     // the texture's own number of channels (1, 2 or 4)
                     unsigned char* data;
@@ -470,67 +513,23 @@ bool Resource::renderSettingsGui
                             (const void*)data
                         );
                     }
-                    delete[] data;            
+                    delete[] data;
                 },
                 [](){return Resource::fileDialog.validSelection();}
             );
         }
     }
-    else if (type_ == Resource::Type::Texture3D)
-    {
-        auto texture = (Texture3DResource*)this;
-        if (usesMipmap)
-        {
-            ImGui::Text("Auto mipmap update  ");
-            ImGui::SameLine();
-            ImGui::Checkbox
-            (
-                "##autoMipmapUpdate", 
-                &(texture->autoUpdateMipmap)
-            );
-            if 
-            (
-                !texture->autoUpdateMipmap && 
-                ImGui::Button("Update mipmap", ImVec2(-1, 0))
-            )
-                texture->updateMipmap();
-        }
-        renderSaveContentsGui(texture->saveContents);
-        requestRecompilation = texture->renderResizeOrReformatGui();
-    }
-    else if (type_ == Resource::Type::Cubemap)
-        renderSaveContentsGui(((CubemapResource*)this)->saveContents);
-    else if 
-    (
-        type_ == Resource::Type::AnimatedTexture2D &&
-        usesMipmap
-    )
-    {
-        ImGui::Text("Auto mipmap update  ");
-        ImGui::SameLine();
-        ImGui::Checkbox
-        (
-            "##autoMipmapUpdate", 
-            &(((AnimatedTexture2DResource*)this)->autoUpdateMipmap)
-        );
-        // No manual mipmap update button for animation-type
-        // resources because it just does not make much sense (also,
-        // the way it's currently implemented in vir, it only 
-        // updates the current animation frame)
-    }
-    return requestRecompilation;
 }
 
 //----------------------------------------------------------------------------//
 
-bool LayerResource::renderSettingsGui
+void LayerResource::renderSettingsGui
 (
     const UPtrVector<Resource>& resources,
     DeferredActionBuffer& dab
 )
 {
     layer_->renderFramebufferSettingsGui();
-    return false;
 }
 
 //----------------------------------------------------------------------------//
@@ -559,7 +558,7 @@ bool TextureNDResource<T>::renderEditorGui(EditorGuiData& egd, int labelWidth)
 //----------------------------------------------------------------------------//
 
 template<typename T>
-bool TextureNDResource<T>::renderResizeOrReformatGui()
+void TextureNDResource<T>::renderResizeOrReformatGui()
 {
     if (ImGui::IsWindowAppearing())
         edg_.reset(*this);
@@ -573,25 +572,32 @@ bool TextureNDResource<T>::renderResizeOrReformatGui()
     auto uom = Helpers::autoRescaleMemoryValue(footprint);
     ImGui::Text("%.1f %s", footprint, uom);
     bool unedited = edg_.isUnedited(*this);
-    bool requestRecompilation = false;
     ImGui::BeginDisabled(unedited);
-    if (ImGui::Button("Resize or reformat", ImVec2(-1, 0)))
+    if (ImGui::Button("Resize/reformat", ImVec2(-1, 0)))
     {
         auto wrapMode0 = this->wrapMode(0);
         auto wrapMode1 = this->wrapMode(1);
         auto wrapMode2 = this->wrapMode(2);
         auto minFilterMode = this->minFilterMode();
         auto magFilterMode = this->magFilterMode();
-        auto format0 = this->internalFormat();
+        // Any shader recompilation required by a change of internal format
+        // is requested by set itself
         this->set(edg_);
         this->setWrapMode(0, wrapMode0);
         this->setWrapMode(1, wrapMode1);
         this->setWrapMode(2, wrapMode2);
         this->setMinFilterMode(minFilterMode);
         this->setMagFilterMode(magFilterMode);
-        requestRecompilation = 
-            this->internalFormat() != format0; //&& clientUniforms_.size() > 0;
         edg_.reset(*this);
+    }
+    if (!unedited and ImGui::IsItemHovered() && ImGui::BeginTooltip())
+    {
+        ImGui::Text
+        (
+R"(Resizing/reformatting erases contents 
+as a side effect, proceed with care!)"
+        );
+        ImGui::EndTooltip();
     }
     if (!unedited)
         Helpers::renderTextureMemoryEstimateGui
@@ -601,7 +607,6 @@ bool TextureNDResource<T>::renderResizeOrReformatGui()
             true
         );
     ImGui::EndDisabled();
-    return requestRecompilation;
 }
 
 //----------------------------------------------------------------------------//
@@ -614,14 +619,14 @@ void Texture2DResource::renderReplaceButtonGui
 {
     if (clientResources_.size() > 0)
         ImGui::BeginDisabled();
-    if (ImGui::Button("Replace", {-1, 0}))
+    if (ImGui::Button("Reload from file", {-1, 0}))
     {
         Resource::fileDialog.runOpenFileDialog
         (
             "Select an image",
             {
-                "Image files (.png,.jpg,.jpeg,.bmp)", 
-                "*.png *.jpg *.jpeg *.bmp"
+                "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
+                "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
             },
             "."
         );
@@ -629,10 +634,10 @@ void Texture2DResource::renderReplaceButtonGui
         (
             [this, &resources]()
             {
-                auto filepath = 
+                auto filepath =
                     Resource::fileDialog.selection().front();
-                dynamic_cast<Texture2DResource*>(this)->
-                    set(filepath);
+                if (!set(filepath))
+                    return;
                 std::string name = Helpers::filename(filepath);
                 Helpers::enforceUniqueName
                 (
@@ -920,59 +925,60 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
     DeferredActionBuffer& dab
 )
 {
-    bool fromFile = unmanagedFrames_.size() == 0;
-    if (ImGui::Button(fromFile ? "Replace" : "Edit", ImVec2(-1, 0)))
+    if (ImGui::Button("Reload from file", ImVec2(-1, 0)))
     {
-        // If this animation was loaded from a file, render the file selector
-        if (fromFile)
-        {
-            Resource::fileDialog.runOpenFileDialog
-            (
-                "Select a GIF",
-                {
-                    "Image files (.gif)", 
-                    "**.gif"
-                },
-                "."
-            );
-            dab.add
-            (
-                [this, &resources]()
-                {
-                    auto filepath = 
-                        Resource::fileDialog.selection().front();
-                    set(filepath);
-                    std::string name = Helpers::filename(filepath);
-                    Helpers::enforceUniqueName
-                    (
-                        name, 
-                        resources, 
-                        (Resource*)this
-                    );
-                    setName(name);
-                },
-                []() -> bool
-                {
-                    return Resource::fileDialog.validSelection();
-                }
-            );
-        }
-        else // if this animation is created by hand, render the editor
-        {
-            ImGui::OpenPopup("##editAnimationPopup");
-            editorGuiData_.frameResolution = {0u, 0u};
-            editorGuiData_.unmanagedFrames = unmanagedFrames_;
-            int nFrames = unmanagedFrames_.size();
-            editorGuiData_.orderedUnmanagedFrameNames.resize(nFrames);
-            for (int i=0; i<nFrames; i++)
-                editorGuiData_.orderedUnmanagedFrameNames[i] = 
-                    std::to_string(i+1) + " - " +
-                    unmanagedFrames_[i]->name();
-        }
+        Resource::fileDialog.runOpenFileDialog
+        (
+            "Select a GIF",
+            {
+                "GIF files (.gif)",
+                "*.gif"
+            },
+            "."
+        );
+        dab.add
+        (
+            [this, &resources]()
+            {
+                auto filepath =
+                    Resource::fileDialog.selection().front();
+                if (!set(filepath))
+                    return;
+                std::string name = Helpers::filename(filepath);
+                Helpers::enforceUniqueName
+                (
+                    name,
+                    resources,
+                    (Resource*)this
+                );
+                setName(name);
+            },
+            []() -> bool
+            {
+                return Resource::fileDialog.validSelection();
+            }
+        );
+    }
+    // If this animation was created from Texture2D frames, these can be
+    // edited, otherwise new ones have to be selected from scratch
+    bool isCreatedFromFrames = unmanagedFrames_.size() > 0;
+    const char* editLabel =
+        isCreatedFromFrames ? "Edit" : "Reload from resources";
+    if (ImGui::Button(editLabel, ImVec2(-1, 0)))
+    {
+        ImGui::OpenPopup("##editAnimationPopup");
+        editorGuiData_.frameResolution = {0u, 0u};
+        editorGuiData_.unmanagedFrames = unmanagedFrames_;
+        int nFrames = unmanagedFrames_.size();
+        editorGuiData_.orderedUnmanagedFrameNames.resize(nFrames);
+        for (int i=0; i<nFrames; i++)
+            editorGuiData_.orderedUnmanagedFrameNames[i] =
+                std::to_string(i+1) + " - " +
+                unmanagedFrames_[i]->name();
     }
     if (ImGui::BeginPopup("##editAnimationPopup"))
     {
-        if (renderEditorButtonGui(editorGuiData_, resources, "Edit"))
+        if (renderEditorButtonGui(editorGuiData_, resources, editLabel))
         {
             dab.add
             (
@@ -1152,18 +1158,12 @@ written to these cubemaps is not saved
 within the project (see the "Save
 contents" option in their settings))");
     ImGui::Separator();
-    ImGui::Text("%-*s", 11, "Face size");
-    ImGui::SameLine();
-    if (ImGui::InputInt("##cmrFaceSize", &egd.faceSize))
-        egd.faceSize = glm::clamp(egd.faceSize, 1, 4096);
-    ImGui::Text("%-*s", 11, "Format");
-    ImGui::SameLine();
-    renderInternalFormatSelectorGui(egd.internalFormat);
+    CubemapResource::renderEditorGui(egd, 11);
     if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
         result = true;
     Helpers::renderTextureMemoryEstimateGui
     (
-        6*uint64_t(egd.faceSize)*uint64_t(egd.faceSize),
+        egd.nPixels(),
         egd.internalFormat,
         true
     );
@@ -1172,20 +1172,116 @@ contents" option in their settings))");
 
 //----------------------------------------------------------------------------//
 
+void CubemapResource::BlankEditorGuiData::reset
+(
+    TextureNDResource<vir::CubeMapBuffer>& ref
+)
+{
+    faceSize = ref.width();
+    internalFormat = ref.internalFormat();
+}
+
+//----------------------------------------------------------------------------//
+
+bool CubemapResource::BlankEditorGuiData::isUnedited
+(
+    TextureNDResource<vir::CubeMapBuffer>& ref
+)
+{
+    return faceSize == (int)ref.width() &&
+        internalFormat == ref.internalFormat();
+}
+
+//----------------------------------------------------------------------------//
+
+bool CubemapResource::BlankEditorGuiData::renderResolutionEditorGui
+(
+    int maxSize
+)
+{
+    bool modified = false;
+    if (ImGui::InputInt("##cmrFaceSize", &faceSize))
+    {
+        faceSize = glm::clamp(faceSize, 1, maxSize);
+        modified = true;
+    }
+    if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+    {
+        ImGui::Text("Side size of each of the 6 square faces");
+        ImGui::EndTooltip();
+    }
+    return modified;
+}
+
+//----------------------------------------------------------------------------//
+
 void CubemapResource::renderReplaceButtonGui
 (
-    const UPtrVector<Resource>& resources, 
+    const UPtrVector<Resource>& resources,
     DeferredActionBuffer& dab
 )
 {
-    if (ImGui::Button("Edit", ImVec2(-1, 0)))
+    if (ImGui::Button("Reload from file", ImVec2(-1, 0)))
+    {
+        Resource::fileDialog.runOpenFileDialog
+        (
+            "Select an unfolded cube (4:3), panorama (2:1) or KTX2 image",
+            {
+                "Image files (.png,.jpg,.jpeg,.bmp,.tga,.hdr,.ktx2)",
+                "*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.ktx2"
+            },
+            "."
+        );
+        dab.add
+        (
+            [this, &resources]()
+            {
+                auto filepath =
+                    Resource::fileDialog.selection().front();
+                if (!set(filepath))
+                    return;
+                std::string name = Helpers::filename(filepath);
+                Helpers::enforceUniqueName
+                (
+                    name,
+                    resources,
+                    (Resource*)this
+                );
+                setName(name);
+            },
+            []() -> bool
+            {
+                return Resource::fileDialog.validSelection();
+            }
+        );
+    }
+    // If this cubemap was created from Texture2D faces, these can be edited
+    // (i.e., they are pre-selected), otherwise new ones have to be selected
+    // from scratch
+    const char* editLabel =
+        isCreatedFromFaces_ ? "Edit" : "Reload from resources";
+    if (ImGui::Button(editLabel, ImVec2(-1, 0)))
     {
         ImGui::OpenPopup("##editCubemapPopup");
-        editorGuiData_.faceResolution = {0, 0};
-    }   
+        editorGuiData_ = {};
+        if (isCreatedFromFaces_)
+        {
+            for (int i=0; i<6; i++)
+            {
+                if (!sourceFaces_[i].valid())
+                    continue;
+                editorGuiData_.selectedTextureResources[i] = sourceFaces_[i];
+                editorGuiData_.faceResolution =
+                {
+                    sourceFaces_[i]->width(),
+                    sourceFaces_[i]->height()
+                };
+            }
+        }
+    }
     if (ImGui::BeginPopup("##editCubemapPopup"))
     {
-        if (renderEditorButtonGui(editorGuiData_, resources, "Edit cubemap"))
+        if (renderEditorButtonGui(editorGuiData_, resources, editLabel))
         {
             dab.add
             (
@@ -1284,3 +1380,4 @@ contents" option in their settings))");
 
 template class ShaderThing::TextureNDResource<vir::TextureBuffer2D>;
 template class ShaderThing::TextureNDResource<vir::TextureBuffer3D>;
+template class ShaderThing::TextureNDResource<vir::CubeMapBuffer>;

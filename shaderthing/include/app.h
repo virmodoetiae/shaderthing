@@ -167,6 +167,10 @@ public:
 
     void createNewLayer(bool compileShader=true);
 
+    // Recompiles all layer shaders if any resource requested it, e.g., after
+    // a change of its internal format. To be called before rendering
+    void compileShadersIfRequestedByResources();
+
     RenderResult renderShaders();
     
     void update();

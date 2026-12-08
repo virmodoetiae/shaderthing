@@ -84,10 +84,18 @@ protected:
     int                   imageUnit_     = -1;
     // List of uniforms using this resource as value
     std::vector<Uniform*> clientUniforms_ = {};
-    
+    // Internal format as of the last setThisInClientUniforms call, i.e., the
+    // one the shaders using this resource were compiled for
+    InternalFormat        lastInternalFormat_ = InternalFormat::Undefined;
+    bool                  isShaderRecompilationRequested_ = false;
+
     Resource(Type type) : type_(type) {};
     DELETE_COPY(Resource)
 
+    // To be called whenever the native of this resource is (re-)created.
+    // Requests the recompilation of the shaders if the internal format of the
+    // native changed in a way that changes their declaration of the client
+    // uniforms
     void setThisInClientUniforms();
 
 public:
@@ -107,6 +115,22 @@ public:
     void                   addClientUniform(Uniform* u);
     void                   removeClientUniform(Uniform* u);
     bool                   isUsedByUniform(const Uniform *u) const;
+
+    // True if the shaders need to be recompiled because of a change of the
+    // internal format of this resource (see setThisInClientUniforms). The
+    // request is reset once returned
+    bool                   consumeShaderRecompilationRequest();
+
+    // True if the declaration of uniform u in the shaders, which depends on
+    // the internal format of the resource it uses (i.e., usampler vs sampler,
+    // and image format qualifiers), changes when said internal format changes
+    // from format0 to format1
+    static bool            changesUniformDeclaration
+    (
+        const Uniform& u,
+        InternalFormat format0,
+        InternalFormat format1
+    );
 
     virtual void           saveTo(ObjectIO& io) = 0;
     virtual void           update(const UpdateArgs& args) {};
@@ -151,12 +175,12 @@ public:
     };
     static GUI gui;
 
-    bool                   renderActionsButtonGui
+    void                   renderActionsButtonGui
     (
-        UPtrVector<Resource>& resources, 
+        UPtrVector<Resource>& resources,
         DeferredActionBuffer& dab
     );
-    virtual bool           renderSettingsGui
+    virtual void           renderSettingsGui
     (
         const UPtrVector<Resource>& resources,
         DeferredActionBuffer& dab
@@ -332,7 +356,7 @@ public:
 
     static bool renderEditorGui(EditorGuiData& egd, int labelWidth);
 
-    bool renderResizeOrReformatGui();
+    void renderResizeOrReformatGui();
 };
 
 //----------------------------------------------------------------------------//
@@ -535,13 +559,20 @@ public:
 
 //----------------------------------------------------------------------------//
 
-class CubemapResource : 
-    public ManagedResource<vir::CubeMapBuffer>, 
+class CubemapResource :
+    public TextureNDResource<vir::CubeMapBuffer>,
     public vir::EnableWeakFromThis<CubemapResource>
 {
-    CubemapResource(); // : ManagedResource(Type::Cubemap) {}
+    // True if the contents of this cubemap were (last) copied from Texture2D
+    // faces rather than loaded from file data, in which case sourceFaces_ are
+    // the faces in question (or the ones still existing), only used to
+    // pre-select them when editing this cubemap
+    bool                                   isCreatedFromFaces_ = false;
+    std::array<WPtr<Texture2DResource>, 6> sourceFaces_{};
+
+    CubemapResource();
     DELETE_COPY(CubemapResource)
-    
+
 public:
 
     ~CubemapResource();
@@ -576,6 +607,9 @@ public:
     // the same size and of the same internal format
     bool set(const std::array<WPtr<Texture2DResource>, 6>& faces);
     bool set(unsigned int faceSize, InternalFormat internalFormat);
+    void update(const UpdateArgs& args) override;
+
+    bool isCreatedFromFaces() const {return isCreatedFromFaces_;}
 
     // GUI ---------------------------------------------------------------------
 
@@ -586,11 +620,18 @@ public:
         glm::uvec2 faceResolution = {0, 0};
     };
 
-    // For the creation of a blank cubemap
-    struct BlankEditorGuiData
+    // For the creation of a blank cubemap, or the resizing/reformatting of
+    // an existing one
+    struct BlankEditorGuiData : TextureNDResource::EditorGuiData
     {
         int faceSize = 256;
-        InternalFormat internalFormat = InternalFormat::RGBA_SF_32;
+        uint64_t nPixels() const
+        {
+            return 6*uint64_t(faceSize)*uint64_t(faceSize);
+        }
+        void reset(TextureNDResource<vir::CubeMapBuffer>& ref);
+        bool isUnedited(TextureNDResource<vir::CubeMapBuffer>& ref);
+        bool renderResolutionEditorGui(int maxSize=4096);
     };
 
     static UPtr<CubemapResource> create
@@ -627,6 +668,8 @@ protected:
     Preview preview_;
 
     EditorGuiData editorGuiData_;
+    BlankEditorGuiData blankEditorGuiData_;
+    bool set(TextureNDResource<vir::CubeMapBuffer>::EditorGuiData& edg);
 
 public:
 
@@ -707,7 +750,10 @@ public:
         glm::ivec3 resolution = {1, 1, 1};
         uint64_t nPixels() const 
         {
-            return uint64_t(resolution.x)*uint64_t(resolution.y);
+            return 
+                uint64_t(resolution.x)*
+                uint64_t(resolution.y)*
+                uint64_t(resolution.z);
         }
         void reset(TextureNDResource<vir::TextureBuffer3D>& ref);
         bool isUnedited(TextureNDResource<vir::TextureBuffer3D>& ref);
@@ -860,7 +906,7 @@ public:
     {
         (*native_)->updateColorBufferMipmap(true);
     }
-    bool renderSettingsGui
+    void renderSettingsGui
     (
         const UPtrVector<Resource>& resources,
         DeferredActionBuffer& dab
@@ -871,3 +917,4 @@ public:
 
 extern template class ShaderThing::TextureNDResource<vir::TextureBuffer2D>;
 extern template class ShaderThing::TextureNDResource<vir::TextureBuffer3D>;
+extern template class ShaderThing::TextureNDResource<vir::CubeMapBuffer>;

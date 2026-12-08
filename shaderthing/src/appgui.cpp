@@ -2866,15 +2866,10 @@ void App::renderResourcesTableRowGui(int row)
         ImGui::EndTooltip();
     }
     ImGui::SameLine();
-    // The button returns true if any changes made require shade recompilation
-    if (resource->renderActionsButtonGui(resources, deferredActionBuffer))
-    {
-        deferredActionBuffer.add
-        (
-            [this](){for (auto& layer : layers) layer->compileShader();}
-        );
-    }
-    if 
+    // Any shader recompilation required by the changes made is requested by
+    // the resource itself (see compileShadersIfRequestedByResources)
+    resource->renderActionsButtonGui(resources, deferredActionBuffer);
+    if
     (
         resource->type() == Resource::Type::Texture2D &&
         ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) &&

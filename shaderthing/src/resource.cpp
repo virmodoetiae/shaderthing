@@ -99,12 +99,65 @@ Resource::~Resource()
 
 //----------------------------------------------------------------------------//
 
-void Resource::setThisInClientUniforms() 
+void Resource::setThisInClientUniforms()
 {
+    const InternalFormat format0 = lastInternalFormat_;
+    const InternalFormat format = internalFormat();
+    lastInternalFormat_ = format;
+    // Undefined on the first call, when the native is first created (and the
+    // shaders using this resource, if any, are compiled after that anyways)
+    if (format0 != InternalFormat::Undefined)
+    {
+        for (auto& u : clientUniforms_)
+            if (changesUniformDeclaration(*u, format0, format))
+                isShaderRecompilationRequested_ = true;
+    }
     for (auto& u : clientUniforms_)
     {
         u->setResourcePtr(this);
         u->markForSubmissionToAllClientBuffers();
+    }
+}
+
+//----------------------------------------------------------------------------//
+
+bool Resource::consumeShaderRecompilationRequest()
+{
+    bool requested = isShaderRecompilationRequested_;
+    isShaderRecompilationRequested_ = false;
+    return requested;
+}
+
+//----------------------------------------------------------------------------//
+
+bool Resource::changesUniformDeclaration
+(
+    const Uniform& u,
+    InternalFormat format0,
+    InternalFormat format1
+)
+{
+    // Unnamed uniforms are not declared in the shaders at all
+    if (format0 == format1 || u.name().size() == 0)
+        return false;
+    switch (u.type())
+    {
+        // Declared with the format qualifier, e.g., layout(rgba32f)
+        case vir::Uniform::Type::Image2D :
+        case vir::Uniform::Type::Image3D :
+        case vir::Uniform::Type::ImageCube :
+            return true;
+        // Declared as e.g., usampler2D if unsigned, sampler2D otherwise
+        case vir::Uniform::Type::Sampler2D :
+        case vir::Uniform::Type::Sampler3D :
+        case vir::Uniform::Type::SamplerCube :
+        {
+            const auto& isUnsigned =
+                vir::TextureBuffer::internalFormatToIsUnsigned;
+            return isUnsigned.at(format0) != isUnsigned.at(format1);
+        }
+        default :
+            return false;
     }
 }
 
@@ -652,8 +705,8 @@ void AnimatedTexture2DResource::update(const UpdateArgs& args)
 
 //----------------------------------------------------------------------------//
 
-CubemapResource::CubemapResource() : 
-    ManagedResource<vir::CubeMapBuffer>(Type::Cubemap)
+CubemapResource::CubemapResource() :
+    TextureNDResource<vir::CubeMapBuffer>(Type::Cubemap, blankEditorGuiData_)
 {
     // Initialize preivew-related static members
     if (!CubemapResource::Preview::shader.valid())
@@ -790,6 +843,8 @@ bool CubemapResource::set(const unsigned char* data, unsigned int size)
     native_ = std::move(native);
     // Contents loaded from file data are worth saving by default
     saveContents = true;
+    isCreatedFromFaces_ = false;
+    sourceFaces_ = {};
     setThisInClientUniforms();
     return true;
 }
@@ -879,6 +934,8 @@ bool CubemapResource::set
     native_ = std::move(native);
     // Contents copied from other resources are worth saving by default
     saveContents = true;
+    isCreatedFromFaces_ = true;
+    sourceFaces_ = faces;
     setThisInClientUniforms();
     if (preserveSettings)
     {
@@ -909,15 +966,45 @@ bool CubemapResource::set(unsigned int faceSize, InternalFormat internalFormat)
 
 //----------------------------------------------------------------------------//
 
+bool CubemapResource::set
+(
+    TextureNDResource<vir::CubeMapBuffer>::EditorGuiData& edg
+)
+{
+    auto cedg = (CubemapResource::BlankEditorGuiData*)&edg;
+    return this->set((unsigned int)cedg->faceSize, edg.internalFormat);
+}
+
+//----------------------------------------------------------------------------//
+
+void CubemapResource::update(const UpdateArgs& args)
+{
+    if (autoUpdateMipmap)
+        native_->updateMipmap(true);
+}
+
+//----------------------------------------------------------------------------//
+
 void CubemapResource::saveTo(ObjectIO& io)
 {
     io.writeObjectStart(name().c_str());
     io.write("type", Resource::typeToName.at(type_));
     io.write("magFilterMode", (int)magFilterMode());
     io.write("minFilterMode", (int)minFilterMode());
+    io.write("autoUpdateMipmap", autoUpdateMipmap);
     io.write("faceSize", native_->width());
     io.write("internalFormat", (int)native_->internalFormat());
     io.write("saveContents", saveContents);
+    if (isCreatedFromFaces_)
+    {
+        // Only to know which faces to pre-select when editing this cubemap
+        // after project load
+        std::vector<std::string> faceNames(6);
+        for (int i=0; i<6; i++)
+            if (sourceFaces_[i].valid())
+                faceNames[i] = sourceFaces_[i]->name();
+        io.write("sourceFaces", faceNames);
+    }
     std::vector<unsigned char> fileData;
     if (saveContents && vir::encodeKtx2(*native(), fileData, nullptr))
         io.write("data", (const char*)fileData.data(), fileData.size(), true);
@@ -933,6 +1020,26 @@ UPtr<CubemapResource> CubemapResource::loadFrom
 )
 {
     auto resource = UPtr<CubemapResource>(new CubemapResource());
+    // Finds the Texture2D faces with the names stored at key
+    auto readFaces = [&io, &resources](const char* key)
+    {
+        auto faceNames = io.read<std::vector<std::string>>(key);
+        std::array<WPtr<Texture2DResource>, 6> faces;
+        for (int i=0; i<std::min(6, (int)faceNames.size()); i++)
+        {
+            for (auto& r : resources)
+            {
+                if
+                (
+                    r.valid() &&
+                    r->name() == faceNames[i] &&
+                    r->type() == Resource::Type::Texture2D
+                )
+                    faces[i] = r.getWeakAs<Texture2DResource>();
+            }
+        }
+        return faces;
+    };
     if (io.hasMember("data"))
     {
         unsigned int dataSize;
@@ -948,30 +1055,17 @@ UPtr<CubemapResource> CubemapResource::loadFrom
         );
     }
     else if (io.hasMember("faces")) // Older projects
+        resource->set(readFaces("faces"));
+    if (io.hasMember("sourceFaces"))
     {
-        auto faceNames = io.read<std::vector<std::string>>("faces");
-        std::array<WPtr<Texture2DResource>, 6> referencedResources;
-        int i = 0;
-        for (auto& faceName : faceNames)
-        {
-            for (auto& r : resources)
-            {
-                if (!r.valid())
-                    continue;
-                if 
-                (
-                    r->name() == faceName && 
-                    r->type() == Resource::Type::Texture2D
-                )
-                    referencedResources[i] = r.getWeakAs<Texture2DResource>();
-            }
-            ++i;
-        }
-        resource->set(referencedResources);
+        resource->isCreatedFromFaces_ = true;
+        resource->sourceFaces_ = readFaces("sourceFaces");
     }
     // Cubemaps of older projects, built from faces, own their contents now,
     // which are thus saved
     resource->saveContents = io.readOrDefault<bool>("saveContents", true);
+    resource->autoUpdateMipmap =
+        io.readOrDefault<bool>("autoUpdateMipmap", false);
     resource->setName(io.name());
     resource->setMagFilterMode((FilterMode)io.read<int>("magFilterMode"));
     resource->setMinFilterMode((FilterMode)io.read<int>("minFilterMode"));
@@ -1223,3 +1317,4 @@ bool LayerResource::set(WPtr<Layer> layer)
 
 template ShaderThing::TextureNDResource<vir::TextureBuffer2D>::~TextureNDResource();
 template ShaderThing::TextureNDResource<vir::TextureBuffer3D>::~TextureNDResource();
+template ShaderThing::TextureNDResource<vir::CubeMapBuffer>::~TextureNDResource();

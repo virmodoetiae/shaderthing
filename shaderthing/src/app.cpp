@@ -49,6 +49,7 @@ App::App()
         // etc.)
         renderControlPanelGui();
         deferredActionBuffer.process();
+        compileShadersIfRequestedByResources();
         auto renderResult = renderShaders();
         update();
         if (exportState.isActive && renderResult.renderPassesComplete)
@@ -792,8 +793,23 @@ void App::createNewLayer(bool compileShader)
     auto& layer = layers.emplace_back(Layer::create(id, *this));
     if (compileShader)
         layer->compileShader();
-    if (renderState.isTiledRenderingEnabled)  
+    if (renderState.isTiledRenderingEnabled)
         setRenderingTiles(renderState.nTiles);
+}
+
+//------------------------------------------------------------------------------
+
+void App::compileShadersIfRequestedByResources()
+{
+    // All requests are consumed, even if one is enough
+    bool compileShaders = false;
+    for (auto& resource : resources)
+        compileShaders =
+            resource->consumeShaderRecompilationRequest() || compileShaders;
+    if (!compileShaders)
+        return;
+    for (auto& layer : layers)
+        layer->compileShader();
 }
 
 //------------------------------------------------------------------------------
@@ -1030,10 +1046,12 @@ void App::assignResourceToUniform
     auto resource0 = uniform->getValuePtr<Resource>();
     if (resource0 != nullptr)
     {
-        recompileShaders =
-            (resource0->isInternalFormatUnsigned() !=
-             resource->isInternalFormatUnsigned() && 
-             uniform->name().size() > 0);
+        recompileShaders = Resource::changesUniformDeclaration
+        (
+            *uniform,
+            resource0->internalFormat(),
+            resource->internalFormat()
+        );
     }
     else if (uniform->name().size() > 0)
         recompileShaders = true;
