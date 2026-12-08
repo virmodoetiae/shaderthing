@@ -986,6 +986,10 @@ UniquePtr<AnimatedTextureBuffer2D> AnimatedTextureBuffer2D::create
 
 uint64_t AnimatedTextureBuffer2D::maxMemoryFootprint() const
 {
+    // Frames not owned by this animation (e.g., Texture2D resources) are
+    // accounted for by their owners
+    if (!isFrameOwner_)
+        return 0;
     return  (uint64_t)frames_.size()*
             (uint64_t)width_*
             (uint64_t)height_*
