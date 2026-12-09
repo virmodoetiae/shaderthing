@@ -523,7 +523,7 @@ void Resource::renderSettingsGui
                         }
                         delete[] data;
                     },
-                    [](){return !FileDialog::instance().isOpen();}
+                    [](){return FileDialog::instance().isDone();}
                 );
             }
         }
@@ -671,7 +671,7 @@ void Texture2DResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !FileDialog::instance().isOpen();
+                    return FileDialog::instance().isDone();
                 }
             );
         }
@@ -984,7 +984,7 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !FileDialog::instance().isOpen();
+                    return FileDialog::instance().isDone();
                 }
             );
         }
@@ -1293,7 +1293,7 @@ void CubemapResource::renderReplaceButtonGui
                 },
                 []() -> bool
                 {
-                    return !FileDialog::instance().isOpen();
+                    return FileDialog::instance().isDone();
                 }
             );
         }

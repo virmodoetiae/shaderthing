@@ -493,7 +493,7 @@ void App::renderLoadResourceFromFileMenuItemGui
                 },
                 []() -> bool
                 {
-                    return !FileDialog::instance().isOpen();
+                    return FileDialog::instance().isDone();
                 }
             );
         }

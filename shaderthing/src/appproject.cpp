@@ -546,10 +546,10 @@ void App::onLoadCallback()
                 project_.forceSaveAs = true;
                 project_.filepath = // Trim .bak if applicable
                     (
-                        filepath.size() >= 4 && 
+                        filepath.size() >= 4 &&
                         filepath.substr(filepath.size() - 4) == ".bak"
-                    ) ? 
-                    filepath.substr(0, filepath.size() - 4) : 
+                    ) ?
+                    filepath.substr(0, filepath.size() - 4) :
                     filepath;
                 project_.filename = Helpers::filename
                 (
@@ -560,7 +560,7 @@ void App::onLoadCallback()
                     "ShaderThing - " + project_.filename
                 );
             },
-            [this](){return !FileDialog::instance().isOpen();}
+            [](){return FileDialog::instance().isDone();}
         );
     }
 }
@@ -599,7 +599,7 @@ void App::onSaveAsCallback()
                     "ShaderThing - " + project_.filename
                 );
             },
-            [this](){return !FileDialog::instance().isOpen();}
+            [](){return FileDialog::instance().isDone();}
         );
     }
 }

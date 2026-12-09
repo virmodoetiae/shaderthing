@@ -536,7 +536,7 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
                 },
                 [this]()
                 {
-                    return !FileDialog::instance().isOpen();
+                    return FileDialog::instance().isDone();
                 }
             );
         }

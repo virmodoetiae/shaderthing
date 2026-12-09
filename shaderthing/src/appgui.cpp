@@ -93,10 +93,16 @@ void App::renderFileDialogPopupGui()
     // normally). This way, nothing that the deferred action of the dialog
     // depends on (e.g., the resource being reloaded from file) can be changed
     // or deleted until the dialog is closed and the action is executed. Note
-    // that opening this popup closes any other open popups and menus
+    // that opening this popup closes any other open popups and menus. Once a
+    // selection is made, the popup is kept open, with a different message,
+    // until the actions on the selection have been executed (see
+    // FileDialog::isDone and FileDialog::isProcessingSelection)
     static const char* popupName = "File dialog##fileDialogPopup";
     const bool isFileDialogOpen = FileDialog::instance().isOpen();
-    if (isFileDialogOpen && !ImGui::IsPopupOpen(popupName))
+    const bool isProcessingSelection = 
+        FileDialog::instance().isProcessingSelection();
+    const bool isPopupRequired = isFileDialogOpen || isProcessingSelection;
+    if (isPopupRequired && !ImGui::IsPopupOpen(popupName))
         ImGui::OpenPopup(popupName);
     // Centered on, and forced into the viewport (i.e., the platform window) of,
     // the current window (the control panel). Otherwise, the popup might be
@@ -126,12 +132,22 @@ void App::renderFileDialogPopupGui()
     )
     {
         Helpers::dimPopupParentWindow();
-        ImGui::Text("Waiting for the file dialog to be closed...");
-        ImGui::TextDisabled
-        (
-            "(if not visible, the dialog might be behind this window)"
-        );
-        if (!isFileDialogOpen)
+        if (isProcessingSelection)
+            ImGui::Text
+            (
+                FileDialog::instance().isSaveFileDialog() ? 
+                "Saving..." : 
+                "Loading..."
+            );
+        else
+        {
+            ImGui::Text("Waiting for selection...");
+            ImGui::TextDisabled
+            (
+                "If not visible, the file dialog\nmight be behind this window"
+            );
+        }
+        if (!isPopupRequired)
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
@@ -233,9 +249,10 @@ void App::renderMenuBarGui()
     if (CodeRepository::isDetachedFromMenu)
         CodeRepository::renderGui();
     
-    // Shortcuts are disabled while a file dialog is open, just like the rest of
-    // the GUI (see renderFileDialogPopupGui)
-    if (!FileDialog::instance().isOpen())
+    // Shortcuts are disabled while a file dialog is open (or its selection is
+    // being processed), just like the rest of the GUI (see
+    // renderFileDialogPopupGui)
+    if (!FileDialog::instance().isBusy())
     {
         if (Helpers::isCtrlKeyPressed(ImGuiKey_R)) // Ctrl+R
             restartRendering();

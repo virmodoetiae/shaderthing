@@ -50,6 +50,9 @@ private:
         SaveFile
     };
     bool                                  isOpen_       = false;
+    Type                                  type_         = Type::OpenFile;
+    // ImGui frame in which the closing of the last dialog was detected
+    int                                   closedFrame_  = -1;
     void*                               nativeDialog_ = nullptr;
     std::vector<std::string>              selection_;
     std::future<std::vector<std::string>> futureSelection_;
@@ -72,9 +75,10 @@ public:
     FileDialog& operator=(const FileDialog&) = delete;
     ~FileDialog();
     // Both run functions return false (and do nothing) if a dialog is already
-    // open. Actions depending on the dialog's selection should be deferred
-    // until isOpen() returns false, and should then check hasSelection(), as
-    // the dialog might have been cancelled
+    // open, or if the result of the last one has not been acted upon yet (see
+    // isBusy). Actions depending on the dialog's selection
+    // should be deferred until isDone() returns true, and should then check
+    // hasSelection(), as the dialog might have been cancelled
     bool runOpenFileDialog
     (
         const std::string&              title = "Open file",
@@ -91,6 +95,23 @@ public:
     // Polls the result of the dialog. Returns false once the dialog has been
     // closed, whether a selection was made or not
     bool isOpen();
+    // Returns true once the dialog has been closed and its result can be acted
+    // upon: right away if no selection was made, otherwise only from the frame
+    // after the one in which the dialog was closed. This way, the GUI can show
+    // a 'Loading...' message (see App::renderFileDialogPopupGui) before any
+    // (possibly blocking) action on the selection is executed
+    bool isDone();
+    // Returns true from the frame in which a dialog was closed with a selection
+    // up to the frame after it, i.e., while the actions on the selection are
+    // about to be (or are being) executed
+    bool isProcessingSelection();
+    // Returns true while a dialog is open, or while the actions on the result of
+    // the last one (deferred until isDone) have not been executed yet. Nothing
+    // that could open another dialog should run meanwhile, as that would
+    // replace the result before said actions are executed
+    bool isBusy();
+    // Returns true if the last dialog run was a save file dialog
+    bool isSaveFileDialog() const {return type_ == Type::SaveFile;}
     bool hasSelection() const {return !selection_.empty();}
     void clearSelection() {selection_.clear();}
     const std::vector<std::string>& selection() const {return selection_;}

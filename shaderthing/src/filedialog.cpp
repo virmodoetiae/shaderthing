@@ -15,6 +15,7 @@
 
 #include <chrono>
 
+#include "thirdparty/imgui/imgui.h"
 #include "thirdparty/portable-file-dialogs/pfd.h"
 
 #include "shaderthing/include/filedialog.h"
@@ -127,11 +128,12 @@ bool FileDialog::runOpenFileDialog
     const bool multipleSelection
 )
 {
-    if (isOpen_)
+    if (isBusy())
         return false;
     selection_.clear();
     auto opt = multipleSelection ? pfd::opt::multiselect : pfd::opt::none;
     isOpen_ = true;
+    type_ = Type::OpenFile;
     auto task = dialogTask(Type::OpenFile, title, filters, defaultPath, opt);
     futureSelection_ = task.get_future();
     thread_ = std::thread(std::move(task));
@@ -147,11 +149,12 @@ bool FileDialog::runSaveFileDialog
     const std::string& defaultPath
 )
 {
-    if (isOpen_)
+    if (isBusy())
         return false;
     selection_.clear();
     auto opt = pfd::opt::none;
     isOpen_ = true;
+    type_ = Type::SaveFile;
     auto task = dialogTask(Type::SaveFile, title, filters, defaultPath, opt);
     futureSelection_ = task.get_future();
     thread_ = std::thread(std::move(task));
@@ -168,6 +171,7 @@ bool FileDialog::isOpen()
     if (status != std::future_status::ready)
         return true;
     isOpen_ = false;
+    closedFrame_ = ImGui::GetFrameCount();
     if (thread_.joinable())
         thread_.join();
     if (futureSelection_.valid())
@@ -185,6 +189,36 @@ bool FileDialog::isOpen()
         }
     }
     return false;
+}
+
+//----------------------------------------------------------------------------//
+
+bool FileDialog::isDone()
+{
+    if (isOpen())
+        return false;
+    return selection_.empty() || ImGui::GetFrameCount() > closedFrame_;
+}
+
+//----------------------------------------------------------------------------//
+
+bool FileDialog::isBusy()
+{
+    if (isOpen())
+        return true;
+    // The actions on the result are executed in the frame in which the dialog
+    // was closed if no selection was made, or in the frame after otherwise
+    // (see isDone)
+    return ImGui::GetFrameCount() <= closedFrame_ + (selection_.empty() ? 0 : 1);
+}
+
+//----------------------------------------------------------------------------//
+
+bool FileDialog::isProcessingSelection()
+{
+    if (isOpen())
+        return false;
+    return !selection_.empty() && ImGui::GetFrameCount() <= closedFrame_ + 1;
 }
 
 }
