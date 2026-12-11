@@ -115,7 +115,7 @@ public:
         std::is_base_of_v<D, T>>>
     WeakPtr<D> getWeakAs() const 
     {
-        return WeakPtr<D>(static_cast<D*>(ptr_), valid_);
+        return WeakPtr<D>(static_cast<D*>(ptr_), valid_.lock());
     }
 };
 

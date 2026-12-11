@@ -120,15 +120,59 @@ void OpenGLShader::parseCompilationErrorLog
     }
 }
 
+//----------------------------------------------------------------------------//
+
+bool OpenGLShader::checkValidProgram()
+{
+    GLint linked = GL_FALSE;
+    glGetProgramiv(id_, GL_LINK_STATUS, &linked);
+    if (linked != GL_FALSE)
+        return true;
+    GLint logLength = 0;
+    glGetProgramiv(id_, GL_INFO_LOG_LENGTH, &logLength);
+    std::string log("Shader program linking failed");
+    if (logLength > 0)
+    {
+        std::vector<GLchar> logv(logLength);
+        glGetProgramInfoLog(id_, logLength, &logLength, &logv[0]);
+        log = std::string(logv.begin(), logv.begin()+logLength);
+    }
+    parseCompilationErrorLog(log, compilationErrors_.fragmentErrors);
+    return false;
+}
+
+//----------------------------------------------------------------------------//
+
+void OpenGLShader::assignBindingTableBindings()
+{
+    if (bindingTable_.entries().empty())
+        return;
+    // Redundant if the bindings are also in the source, but harmless, and it
+    // does not matter if the uniform names cannot be found (e.g., as they
+    // were optimized out, or with SPIR-V)
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glUseProgram(id_);
+    for (const auto& entry : bindingTable_.entries())
+    {
+        GLint location = getUniformLocation(entry.name);
+        if (location != -1)
+            glUniform1i(location, GLint(entry.binding));
+    }
+    glUseProgram(GLuint(program));
+}
+
 // Public member functions ---------------------------------------------------//
 
 OpenGLShader::OpenGLShader
 (
     const std::string& vertextShaderSource,
     const std::string& fragmentShaderSource,
-    OpenGLShader::ConstructFrom cf
+    OpenGLShader::ConstructFrom cf,
+    const ShaderBindingTable& bindingTable
 )
 {
+    bindingTable_ = bindingTable;
     static bool currentContextExtensionStatusMapInitialized = false;
     if (!currentContextExtensionStatusMapInitialized)
     {
@@ -184,19 +228,9 @@ OpenGLShader::OpenGLShader
         glAttachShader(id_, vertexShader);
         glAttachShader(id_, fragmentShader);
         glLinkProgram(id_);
+        if (checkValidProgram())
+            assignBindingTableBindings();
     }
-    /*GLint valid;
-    glGetProgramiv(id_, GL_COMPILE_STATUS, &valid);
-    GLint logLength = 0;
-    glGetProgramiv(id_, GL_INFO_LOG_LENGTH, &logLength);
-    if (valid == GL_FALSE && logLength > 0)
-    {
-        std::vector<GLchar> logv(logLength);
-        glGetProgramInfoLog(id_, logLength, &logLength, &logv[0]);
-        std::string log(logv.begin(), logv.end());
-        glDeleteProgram(id_);
-        throw std::runtime_error("[P] "+log);
-    }*/
     glDeleteShader(fragmentShader);
     glDeleteShader(vertexShader);
 }

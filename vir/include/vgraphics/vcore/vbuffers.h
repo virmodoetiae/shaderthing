@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <iostream>
 #include "vir/include/vpointers.h"
-#include "vir/include/vgraphics/vcore/vshader.h"
+#include "vir/include/vgraphics/vcore/vuniform.h"
 
 namespace vir
 {

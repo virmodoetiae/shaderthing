@@ -117,9 +117,10 @@ std::unordered_map<std::string, bool>
 
 UniquePtr<Shader> Shader::create
 (
-    const std::string& vs, 
-    const std::string& fs, 
-    ConstructFrom cf
+    const std::string& vs,
+    const std::string& fs,
+    ConstructFrom cf,
+    const ShaderBindingTable& bindingTable
 )
 {
     if (!GlobalPtr<Window>::valid())
@@ -127,7 +128,7 @@ UniquePtr<Shader> Shader::create
     switch(Window::instance()->context()->type())
     {
         case (GraphicsContext::Type::OpenGL) :
-            return makeUnique<OpenGLShader>(vs, fs, cf);
+            return makeUnique<OpenGLShader>(vs, fs, cf, bindingTable);
     }
     return UniquePtr<Shader>();
 }

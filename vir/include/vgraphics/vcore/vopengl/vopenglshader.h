@@ -27,13 +27,25 @@ protected:
     );
     static void parseCompilationErrorLog
     (
-        const std::string& log, 
+        const std::string& log,
         std::map<int, std::string>& errors
     );
+    // Returns true if the program linked, else adds the link log to the
+    // fragment shader errors and returns false
+    bool checkValidProgram();
+    // Assigns the bindings of the binding table by name, see
+    // ShaderBindingTable
+    void assignBindingTableBindings();
 public:
     // Construct of from vertex and fragment shader (either source code or file
     // path)
-    OpenGLShader(const std::string& v, const std::string& f, ConstructFrom c);
+    OpenGLShader
+    (
+        const std::string& v,
+        const std::string& f,
+        ConstructFrom c,
+        const ShaderBindingTable& bindingTable = ShaderBindingTable()
+    );
     ~OpenGLShader() override;
     void bind() const override;
     void unbind() const override;

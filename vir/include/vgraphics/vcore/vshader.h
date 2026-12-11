@@ -9,6 +9,7 @@
 #include "vir/include/vmacros.h"
 #include "vir/include/vpointers.h"
 #include "vir/include/vgraphics/vcore/vuniform.h"
+#include "vir/include/vgraphics/vcore/vshaderbindingtable.h"
 
 namespace vir
 {
@@ -45,9 +46,10 @@ public:
     static std::vector<Uniform::Type> uniformTypes;
 
 protected:
-    uint32_t id_;
+    uint32_t id_ = 0;
     std::unordered_map<std::string, uint32_t> uniformMap_;
     CompilationErrors compilationErrors_;
+    ShaderBindingTable bindingTable_;
     // Map of all extensions supported by the graphics context to their 
     // respective status in the shading language, i.e., is said extension
     // included in the shading language directives returned by 
@@ -57,12 +59,15 @@ protected:
     Shader() = default;
     DELETE_COPY_MOVE(Shader)
 public:
+    // The shader keeps a copy of the binding table of its opaque uniforms, if
+    // any, and assigns their bindings once linked (see ShaderBindingTable)
     static UniquePtr<Shader> create
     (
-        const std::string& vertexSource, 
-        const std::string& fragmentSource, 
-        ConstructFrom constructFrom
-    ); 
+        const std::string& vertexSource,
+        const std::string& fragmentSource,
+        ConstructFrom constructFrom,
+        const ShaderBindingTable& bindingTable = ShaderBindingTable()
+    );
     virtual ~Shader() = default;
     virtual void bind() const = 0;
     virtual void unbind() const = 0;
@@ -97,11 +102,16 @@ public:
     ) = 0;
 
     uint32_t id() const {return id_;}
-    const CompilationErrors& compilationErrors() const 
+    const CompilationErrors& compilationErrors() const
     {
         return compilationErrors_;
     }
+    // False if compilation or linking failed. Linking errors are reported
+    // among the fragment shader errors
     bool valid() const {return compilationErrors_.size() == 0;}
+    // Binding table of the opaque uniforms of this shader, i.e., the one it
+    // was created with
+    const ShaderBindingTable& bindingTable() const {return bindingTable_;}
 
     static std::string currentContextShadingLanguageDirectives();
     static bool setExtensionStatusInCurrentContextShadingLanguageDirectives

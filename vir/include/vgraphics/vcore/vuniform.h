@@ -65,10 +65,6 @@ public:
     // Uniform name
     std::string name = "";
 
-    // Texture unit to which the sampler is bound if the native type consists
-    // of a SamplerXX type resource
-    uint32_t unit = 0;
-    
     static UniquePtr<Uniform> create();
     virtual ~Uniform();
     
