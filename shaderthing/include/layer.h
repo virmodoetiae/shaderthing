@@ -159,7 +159,12 @@ public:
 
     RenderState::Target renderingTarget() const {return renderState_.target;}
 
-    std::string fragmentShaderSourceHeader() const;
+    // Also fills the binding table of the sampler and image uniforms it
+    // declares, which the shader is to be created with
+    std::string fragmentShaderSourceHeader
+    (
+        vir::ShaderBindingTable& bindingTable
+    ) const;
 
     std::string vertexShaderSource() const;
 

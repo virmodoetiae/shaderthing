@@ -114,7 +114,7 @@ void Layer::renderMenuGui()
             )
         )
         {
-            isAspectRatioBoundToWindow_ = isAspectRatioBoundToWindow_;
+            isAspectRatioBoundToWindow_ = !isAspectRatioBoundToWindow_;
             if (isAspectRatioBoundToWindow_)
             {
                 auto window = vir::Window::instance();
@@ -204,9 +204,9 @@ void Layer::renderFramebufferSettingsGui()
         };
         for (auto internalFormat : supportedInternalFormats)
         {
-            if 
+            if
             (
-                ImGui::Selectable
+                !ImGui::Selectable
                 (
                     vir::TextureBuffer::internalFormatToName.at
                     (
@@ -214,7 +214,20 @@ void Layer::renderFramebufferSettingsGui()
                     ).c_str()
                 )
             )
-                rebuildFramebuffers(internalFormat, resolution_);
+                continue;
+            rebuildFramebuffers(internalFormat, resolution_);
+            // Image uniforms using this layer are declared with the format of
+            // its framebuffers: this requests the recompilation of the shaders
+            // if it changed (see Resource::setThisInClientUniforms)
+            for (auto& resource : app_.resources)
+            {
+                if (resource->type() != Resource::Type::Framebuffer)
+                    continue;
+                auto* layerResource =
+                    static_cast<LayerResource*>(resource.get());
+                if (layerResource->layer().get() == this)
+                    layerResource->set(layerResource->layer());
+            }
         }
         ImGui::EndCombo();
     }

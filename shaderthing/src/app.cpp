@@ -1252,8 +1252,9 @@ void App::updateLayersDueToUniformTypeOrNameChanged
     {
         for (auto& layer : layers)
         {
-            if (&layer->fragment == uniform->owner())
-                updateLayer(layer.get());
+            if (&layer->fragment != uniform->owner())
+                continue;
+            updateLayer(layer.get());
             break;
         }
     }

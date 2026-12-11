@@ -228,28 +228,30 @@ UPtr<Layer> Layer::create(unsigned int id, App& app)
     // Initialize shared texture mapper shader if not initialized already
     if (!Layer::RenderState::textureMapperShader.valid())
     {
+        // Its only sampler, tx, is bound to texture unit 0
+        vir::ShaderBindingTable bindingTable;
+        bindingTable.add("tx", vir::Uniform::Type::Sampler2D);
         std::string vertexSource = vertexShaderSource(*app.sharedUniforms);
         std::string fragmentSource =
             vir::Shader::currentContextShadingLanguageDirectives()+
 R"(out  vec4      fragColor;
 in      vec2      qc;
 in      vec2      tc;
-layout(binding=0) uniform sampler2D tx;
-void main(){fragColor = texture(tx, tc);})";
+)" + bindingTable.shaderSource() +
+R"(void main(){fragColor = texture(tx, tc);})";
         Layer::RenderState::textureMapperShader =
             vir::Shader::create
             (
                 vertexSource,
                 fragmentSource,
-                vir::Shader::ConstructFrom::SourceCode
+                vir::Shader::ConstructFrom::SourceCode,
+                bindingTable
             );
-        Layer::RenderState::textureMapperShader->bind();
         Layer::RenderState::textureMapperShader->bindUniformBlock
         (
             app.sharedUniforms->vertex.uniformBuffer->name(),
             app.sharedUniforms->vertex.uniformBufferBindingPoint
         );
-        Layer::RenderState::textureMapperShader->setUniformInt("tx", 0);
     }
 
     auto layer = UPtr<Layer>(new Layer(id, app));
@@ -588,102 +590,64 @@ void Layer::clearFramebuffers()
 
 //----------------------------------------------------------------------------//
 
-std::string Layer::fragmentShaderSourceHeader() const
+std::string Layer::fragmentShaderSourceHeader
+(
+    vir::ShaderBindingTable& bindingTable
+) const
 {
-    std::string header =
-        vir::Shader::currentContextShadingLanguageDirectives() +
-        "in      vec2   qc;\nin      vec2   tc;\nout     vec4   fragColor;\n" +
-        app_.sharedStorage->shaderSource() +
-        app_.sharedUniforms->fragment.uniformBuffer->shaderSource() +
-        "\n";
-    unsigned int nLines = 0;
-    unsigned int samplerBindingPoint = 0;
-    unsigned int imageBindingPoint = 0;
-    auto writeResourceUniformsToHeader = []
+    // Shared sampler and image uniforms first, then this layer's. Any refused
+    // by the table (see vir::ShaderBindingTable::add) is not declared, and a
+    // comment in the header says why
+    bindingTable.clear();
+    std::string notDeclared;
+    auto addResourceUniforms = [&bindingTable, &notDeclared]
     (
-        const UniformContainer& uniformContainer,
-        std::string& header,
-        unsigned int& nLines,
-        unsigned int& samplerBindingPoint,
-        unsigned int& imageBindingPoint
+        const UniformContainer& uniformContainer
     )
     {
         for (auto& u : uniformContainer.uniforms)
         {
-            // If the uniform has no name, I can't add it to the source
-            if (u->name().size() == 0)
+            bool isSampler = vir::ShaderBindingTable::isSampler(u->type());
+            bool isImage = vir::ShaderBindingTable::isImage(u->type());
+            // If the uniform has no name, it can't be in the source
+            if (u->name().size() == 0 || !(isSampler || isImage))
                 continue;
-            std::string uniformTypeName = 
-                vir::Shader::uniformTypeToName[u->type()];
-            switch (u->type())
-            {
-                case vir::Uniform::Type::Image2D :
-                case vir::Uniform::Type::Image3D :
-                case vir::Uniform::Type::ImageCube :
-                {
-                    auto resource = u->getValuePtr<Resource>();
-                    if (resource == nullptr)
-                        break;
-                    header += 
-                        "layout(binding="+std::to_string(imageBindingPoint++)+
-                        ", "+resource->internalFormatName()+") ";
-                    // This logic should be handled differently at the vir:: 
-                    // level and exposed via Resource::, not here
-                    if (resource->isInternalFormatUnsigned())
-                        uniformTypeName = "u"+uniformTypeName;
-                    header += "uniform "+uniformTypeName+" "+u->name()+";\n";
-                    ++nLines;
-                    // Also update name of linked resolution uniform
-                    if (u->resourceResolutionUniform().valid())
-                        u->resourceResolutionUniform()->name() = u->name() +
-                            "Resolution";
-                    break;
-                }
-                case vir::Uniform::Type::Sampler2D :
-                case vir::Uniform::Type::Sampler3D :
-                case vir::Uniform::Type::SamplerCube :
-                {
-                    auto resource = u->getValuePtr<Resource>();
-                    if (resource == nullptr)
-                        break;
-                    header += 
-                        "layout(binding="+std::to_string(samplerBindingPoint++)+
-                        +") ";
-                    // This logic should be handled different at the vir:: 
-                    // level and exposed via Resource::, not here
-                    if (resource->isInternalFormatUnsigned())
-                        uniformTypeName = "u"+uniformTypeName;
-                    header += "uniform "+uniformTypeName+" "+u->name()+";\n";
-                    ++nLines;
-                    // Also update name of linked resolution uniform
-                    if (u->resourceResolutionUniform().valid())
-                        u->resourceResolutionUniform()->name() = u->name() +
-                            "Resolution";
-                    break;
-                }
-                default :
-                    break;
-            }
+            auto resource = u->getValuePtr<Resource>();
+            if (resource == nullptr)
+                continue;
+            // Also update name of linked resolution uniform
+            if (u->resourceResolutionUniform().valid())
+                u->resourceResolutionUniform()->name() = u->name() +
+                    "Resolution";
+            int binding =
+                bindingTable.add(u.getWeak(), resource->internalFormat());
+            if (binding != -1)
+                continue;
+            std::string reason;
+            if (bindingTable.find(u->name()) != nullptr)
+                reason = "name already in use";
+            else if (isSampler)
+                reason = "max "+std::to_string(bindingTable.maxSamplers())+
+                    " samplers per layer reached";
+            else if (bindingTable.maxImages() == 0)
+                reason = "images require OpenGL 4.2 or later";
+            else
+                reason = "max "+std::to_string(bindingTable.maxImages())+
+                    " images per layer reached";
+            notDeclared += "// "+u->name()+" not declared: "+reason+"\n";
         }
     };
-    writeResourceUniformsToHeader
-    (
-        app_.sharedUniforms->fragment,
-        header,
-        nLines,
-        samplerBindingPoint,
-        imageBindingPoint
-    );
-    writeResourceUniformsToHeader
-    (
-        fragment,
-        header,
-        nLines,
-        samplerBindingPoint,
-        imageBindingPoint
-    );
-    header += fragment.uniformBuffer->shaderSource();
-    return header;
+    addResourceUniforms(app_.sharedUniforms->fragment);
+    addResourceUniforms(fragment);
+    return
+        vir::Shader::currentContextShadingLanguageDirectives() +
+        "in      vec2   qc;\nin      vec2   tc;\nout     vec4   fragColor;\n" +
+        app_.sharedStorage->shaderSource() +
+        app_.sharedUniforms->fragment.uniformBuffer->shaderSource() +
+        "\n" +
+        bindingTable.shaderSource() +
+        notDeclared +
+        fragment.uniformBuffer->shaderSource();
 }
 
 //----------------------------------------------------------------------------//
@@ -718,7 +682,8 @@ void main(){
 
 bool Layer::compileShader(bool setBlankShaderOnError)
 {
-    sourceHeader_ = fragmentShaderSourceHeader();
+    vir::ShaderBindingTable bindingTable;
+    sourceHeader_ = fragmentShaderSourceHeader(bindingTable);
     unsigned int nHeaderLines = Helpers::countNewLines(sourceHeader_);
     unsigned int nSharedLines = sharedSourceEditor_.getTotalLines()+1;
     std::string vertexSource = vertexShaderSource();
@@ -732,7 +697,8 @@ bool Layer::compileShader(bool setBlankShaderOnError)
     (
         vertexSource,
         fragmentSource,
-        vir::Shader::ConstructFrom::SourceCode
+        vir::Shader::ConstructFrom::SourceCode,
+        bindingTable
     );
     if (shader->valid())
     {
@@ -819,13 +785,20 @@ R"(out vec4 fragColor;
 in     vec2 qc;
 in     vec2 tc;
 void main(){fragColor = vec4(0, 0, 0, .5);})";
-        renderState_.shader = 
+        renderState_.shader =
             vir::Shader::create
             (
                 vertexSource,
                 fragmentSource,
                 vir::Shader::ConstructFrom::SourceCode
             );
+        // Required if the context does not support explicit bindings, in
+        // which case the vertex uniform block would be bound to 0 otherwise
+        renderState_.shader->bindUniformBlock
+        (
+            app_.sharedUniforms->vertex.uniformBuffer->name(),
+            app_.sharedUniforms->vertex.uniformBufferBindingPoint
+        );
     }
     return false;
 }
@@ -1001,183 +974,102 @@ void Layer::renderShader
     else
         flipBuffers();
     
-    // Set sampler-type uniforms found in both this layer's uniforms as well
-    // as the shared user-added uniforms
+    // Bind the resource of each sampler and image uniform declared in the
+    // shader at its binding point, which is fixed at compilation, see
+    // vir::ShaderBindingTable. This is needed on every render call, as all
+    // layers use the same binding points, from 0 up
     renderState_.shader->bind();
-
-    //TODO, set sampler/image uniforms once Resource-stuff implemented
-    unsigned int textureUnit = 0;
-    unsigned int imageUnit = 0;
-    auto setSamplerUniforms = [this]
-    (
-        UniformContainer& uniformContainer,
-        SharedUniforms& sharedUniforms,
-        unsigned int& textureUnit,
-        unsigned int& imageUnit
-    )
+    for (const auto& entry : renderState_.shader->bindingTable().entries())
     {
-        for (auto& u : uniformContainer.uniforms)
+        // nullptr if the uniform was deleted since the last compilation. Its
+        // value is a Resource only while it has the type it was declared
+        // with: its type, and value with it, may have changed since the last
+        // successful compilation (e.g., to a float, if that compilation
+        // failed)
+        auto* u = static_cast<Uniform*>(entry.uniform.get());
+        auto* resource =
+            u != nullptr && u->type() == entry.type ?
+            u->getValuePtr<Resource>() :
+            nullptr;
+        if (resource == nullptr)
         {
-            bool isSampler
-            (
-                u->type() == vir::Uniform::Type::Sampler2D ||
-                u->type() == vir::Uniform::Type::Sampler3D ||
-                u->type() == vir::Uniform::Type::SamplerCube
-            );
-            bool isImage
-            (
-                u->type() == vir::Uniform::Type::Image2D ||
-                u->type() == vir::Uniform::Type::Image3D ||
-                u->type() == vir::Uniform::Type::ImageCube
-            );
+            vir::ShaderBindingTable::unbind(entry);
+            continue;
+        }
+
+        // Update resource resolution
+        auto rru = u->resourceResolutionUniform();
+        if (rru.valid() && rru->type() == Uniform::Type::Float2)
+        {
+            auto* value = rru->getValuePtr<glm::vec2>();
             if 
             (
-                // TODO Check what this first condition was for
-                // u->specialType != Uniform::SpecialType::None || 
-                u->name().size() == 0 || !(isSampler || isImage)
-            )
-                continue;
-            
-            // Sampler or image case
-            auto resource = u->getValuePtr<Resource>();
-            if (resource == nullptr)
-                continue;
-            
-            // Update resource resolution
-            auto& ubo = uniformContainer.uniformBuffer;
-            auto rru = u->resourceResolutionUniform();
-            if (!rru.valid())
-                continue; // TODO log or handle
-            if (rru->type() == Uniform::Type::Float2)
-            {
-                auto* value = rru->getValuePtr<glm::vec2>();
-                if 
-                (
-                    value->x != resource->width() || 
-                    value->y != resource->height()
-                )
-                {
-                    value->x = resource->width();
-                    value->y = resource->height();
-                    ubo->markUniformForSubmission(rru.get());
-                }
-            }
-            else if (rru->type() == Uniform::Type::Float3)
-            {
-                auto* value = rru->getValuePtr<glm::vec3>();
-                if 
-                (
-                    value->x != resource->width() || 
-                    value->y != resource->height() ||
-                    value->z != resource->depth()
-                )
-                {
-                    value->x = resource->width();
-                    value->y = resource->height();
-                    value->z = resource->depth();
-                    ubo->markUniformForSubmission(rru.get());
-                }
-            }
-            
-            // When reading from your own framebuffer, you should always read
-            // from the buffer to which you are NOT writing to (the back buffer
-            // is the one that is always being written, so read from the front
-            // one)
-            if (resource->name() == name_)
-            {
-                vir::Framebuffer* sourceFramebuffer = 
-                    renderState_.frontFramebuffer;
-                for (auto& postProcess : renderState_.postProcesses)
-                {
-                    if 
-                    (
-                        postProcess->isActive() && 
-                        postProcess->outputFramebuffer() != nullptr
-                    )
-                        sourceFramebuffer = postProcess->outputFramebuffer();
-                }
-                if (isSampler)
-                {
-                    sourceFramebuffer->bindColorBuffer(textureUnit);
-                    renderState_.shader->setUniformInt(u->name(), textureUnit++);
-                }
-                else if (isImage)
-                {
-                    sourceFramebuffer->bindColorBufferToImage
-                    (
-                        imageUnit, 
-                        0, 
-                        vir::TextureBuffer::ImageBindMode::ReadWrite
-                    );
-                    renderState_.shader->setUniformInt(u->name(), imageUnit++);
-                }
-            }
-            else
-            {
-                if (isSampler)
-                {
-                    resource->bind(textureUnit);
-                    renderState_.shader->setUniformInt(u->name(), textureUnit++);
-                }
-                else if (isImage)
-                {
-                    resource->bindImage
-                    (
-                        imageUnit, 
-                        0, 
-                        vir::TextureBuffer::ImageBindMode::ReadWrite
-                    );
-                    renderState_.shader->setUniformInt(u->name(), imageUnit++);
-                }
-            }
-            // Set the (automatically managed) sampler2D/image2D resolution
-            // uniform value. Should find a better way rather than setting this 
-            // every render call
-            if 
-            (
-                u->type() == vir::Uniform::Type::Sampler2D ||
-                u->type() == vir::Uniform::Type::Image2D
+                value->x != resource->width() || 
+                value->y != resource->height()
             )
             {
-                renderState_.shader->setUniformFloat
-                (
-                    u->name()+"AspectRatio", 
-                    float(resource->width())/resource->height()
-                );
-                renderState_.shader->setUniformFloat2
-                (
-                    u->name()+"Resolution", 
-                    {resource->width(), resource->height()}
-                );
-            }
-            else if 
-            (
-                u->type() == vir::Uniform::Type::Sampler3D ||
-                u->type() == vir::Uniform::Type::Image3D
-            )
-            {
-                renderState_.shader->setUniformFloat3
-                (
-                    u->name()+"Resolution", 
-                    {resource->width(), resource->height(), resource->depth()}
-                );
+                value->x = resource->width();
+                value->y = resource->height();
+                rru->markForSubmissionToAllClientBuffers();
             }
         }
-    };
-    setSamplerUniforms
-    (
-        app_.sharedUniforms->fragment, 
-        *(app_.sharedUniforms), 
-        textureUnit, 
-        imageUnit
-    );
-    setSamplerUniforms
-    (
-        fragment,
-        *(app_.sharedUniforms), 
-        textureUnit, 
-        imageUnit
-    );
+        else if (rru.valid() && rru->type() == Uniform::Type::Float3)
+        {
+            auto* value = rru->getValuePtr<glm::vec3>();
+            if 
+            (
+                value->x != resource->width() || 
+                value->y != resource->height() ||
+                value->z != resource->depth()
+            )
+            {
+                value->x = resource->width();
+                value->y = resource->height();
+                value->z = resource->depth();
+                rru->markForSubmissionToAllClientBuffers();
+            }
+        }
+
+        // E.g., if the resource changed since the last successful compilation
+        // to one that would be declared differently
+        if (!entry.accepts(u->type(), resource->internalFormat()))
+        {
+            vir::ShaderBindingTable::unbind(entry);
+            continue;
+        }
+
+        // When reading from your own framebuffer, you should always read
+        // from the buffer to which you are NOT writing to (the back buffer
+        // is the one that is always being written, so read from the front
+        // one)
+        if (resource->name() == name_)
+        {
+            vir::Framebuffer* sourceFramebuffer = 
+                renderState_.frontFramebuffer;
+            for (auto& postProcess : renderState_.postProcesses)
+            {
+                if 
+                (
+                    postProcess->isActive() && 
+                    postProcess->outputFramebuffer() != nullptr
+                )
+                    sourceFramebuffer = postProcess->outputFramebuffer();
+            }
+            if (entry.isSampler())
+                sourceFramebuffer->bindColorBuffer(entry.binding);
+            else
+                sourceFramebuffer->bindColorBufferToImage
+                (
+                    entry.binding, 
+                    0, 
+                    entry.access
+                );
+        }
+        else if (entry.isSampler())
+            resource->bind(entry.binding);
+        else
+            resource->bindImage(entry.binding, 0, entry.access);
+    }
 
     fragment.uniformBuffer->submitUniforms();
     

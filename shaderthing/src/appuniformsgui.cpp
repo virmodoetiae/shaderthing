@@ -895,20 +895,37 @@ bool App::renderUniformsTableRowGui
         )
     )
     {
+        static const bool areImagesSupported =
+            vir::Window::instance()->context()->capabilities().images;
         for(auto uniformTypeName : Uniform::supportedTypeNames)
         {
+            auto selectedType =
+                vir::Shader::uniformNameToType[uniformTypeName];
+            if
+            (
+                !areImagesSupported &&
+                vir::ShaderBindingTable::isImage(selectedType)
+            )
+                continue;
             if (!ImGui::Selectable(uniformTypeName.c_str()))
                 continue;
-            auto selectedType = 
-                vir::Shader::uniformNameToType[uniformTypeName];
             if (selectedType == uniform->type())
                 continue;
             typeChanged = true;
-            uniform->setType(selectedType);
-            updateLayersDueToUniformTypeOrNameChanged
+            // Deferred, as changing the type of a sampler or image uniform
+            // with a resource deletes its resolution uniform from the very
+            // uniforms vector this row's caller is iterating over
+            deferredActionBuffer.add
             (
-                uniform, 
-                true // Recompile shaders automatically on type change
+                [&uniform, selectedType, this]()
+                {
+                    uniform->setType(selectedType);
+                    updateLayersDueToUniformTypeOrNameChanged
+                    (
+                        uniform,
+                        true // Recompile shaders automatically on type change
+                    );
+                }
             );
         }
         ImGui::EndCombo();

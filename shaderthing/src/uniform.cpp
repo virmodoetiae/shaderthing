@@ -422,29 +422,18 @@ void Uniform::setType
         type == 
         vir::Uniform::Type::ImageCube
     );
-    bool typeChangedFromResourceToNonResourceType =
-    (
-        typeIsSamplerOrImage2D ||
-        typeIsSamplerOrImage3D ||
-        typeIsSamplerOrImageCube
-    ) &&
-    !(
-        selectedTypeIsSamplerOrImage2D ||
-        selectedTypeIsSamplerOrImage3D ||
-        selectedTypeIsSamplerOrImageCube
-    );
-    
-    // This is only for setting the inUseByLayers_ member of
-    // the resource, which in turn is only used to determine
-    // whether a full shader recompilation is required
-    // after changing the internal format of any resource
-    // that is actively used by a layer. This is necessary
-    // because, as the choice of using e.g., a 'usampler' or
-    // a 'sampler' qualifier for the uniform is automatic,
-    // changing the internal uniform type might require
-    // changing the qualifier, and this can only be changed
-    // in the shader source code with a recompilation
-    if (typeChangedFromResourceToNonResourceType)
+    // vir::Uniform::setType keeps the resource only when swapping between the
+    // sampler and image types of the same kind (or if the type is unchanged)
+    bool resourceIsDropped =
+        isResource() &&
+        !(typeIsSamplerOrImage2D && selectedTypeIsSamplerOrImage2D) &&
+        !(typeIsSamplerOrImage3D && selectedTypeIsSamplerOrImage3D) &&
+        !(typeIsSamplerOrImageCube && selectedTypeIsSamplerOrImageCube);
+
+    // Else, the resource would still list this uniform among its clients, and
+    // e.g., set itself back as its value when reloaded, see
+    // Resource::setThisInClientUniforms, even if of an incompatible type
+    if (resourceIsDropped)
     {
         auto resource = getValuePtr<Resource>();
         if (resource != nullptr)
@@ -496,9 +485,21 @@ void Uniform::setResourcePtr(Resource* resource)
     if (resource0 != nullptr)
         resource0->removeClientUniform(this);
 
-    vir::Uniform::setValuePtr(resource, type(), false);
     if (resource == nullptr)
+    {
+        // Also deletes the resolution uniform, see Uniform::deleteValue
+        deleteValue(false);
         return;
+    }
+
+    // Not via vir::Uniform::setValuePtr, as its call to Uniform::deleteValue
+    // would delete the resolution uniform, which would then be re-created
+    // below at the end of the uniform buffer, i.e., in a different place than
+    // in the buffer declaration of the shaders compiled so far
+    vir::Uniform::deleteValue(false);
+    value_ = (void*)resource;
+    valueArraySize_ = 1;
+    isValueOwner_ = false;
 
     resource->addClientUniform(this);
 
@@ -532,8 +533,9 @@ void Uniform::setResourcePtr(Resource* resource)
             ),
             Type::Float2
         );
-    // addUniform does nothing if resourceResolutionUniform_ already present, as 
-    // it should
+    // Not done by setValue unless the buffer layout changed, i.e., only when
+    // the resolution uniform was just created
+    resourceResolutionUniform_->markForSubmissionToAllClientBuffers();
 }
 
 //----------------------------------------------------------------------------//

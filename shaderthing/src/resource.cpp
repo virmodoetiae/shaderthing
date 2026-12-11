@@ -108,7 +108,10 @@ void Resource::setThisInClientUniforms()
             if (changesUniformDeclaration(*u, format0, format))
                 isShaderRecompilationRequested_ = true;
     }
-    for (auto& u : clientUniforms_)
+    // On a copy, as setResourcePtr removes and re-adds each uniform to
+    // clientUniforms_
+    auto clientUniforms = clientUniforms_;
+    for (auto* u : clientUniforms)
     {
         u->setResourcePtr(this);
         u->markForSubmissionToAllClientBuffers();
@@ -720,6 +723,9 @@ CubemapResource::CubemapResource() :
     // Initialize preivew-related static members
     if (!CubemapResource::Preview::shader.valid())
     {
+        // Its only sampler, cubemap, is bound to texture unit 0
+        vir::ShaderBindingTable bindingTable;
+        bindingTable.add("cubemap", vir::Uniform::Type::SamplerCube);
         std::string vertexSource =
             vir::Shader::currentContextShadingLanguageDirectives() +
 R"(layout(location=0) in vec3 iqc;
@@ -734,8 +740,8 @@ void main()
             vir::Shader::currentContextShadingLanguageDirectives()+
 R"(in vec2 uv;                 // [0,1]^2 over the whole cross, y up
 out vec4 fragColor;
-layout(binding=0) uniform samplerCube cubemap;
-void main()
+)" + bindingTable.shaderSource() +
+R"(void main()
 {
     vec2 g = uv*vec2(4.0, 3.0);
     ivec2 cell = ivec2(floor(g));
@@ -759,10 +765,9 @@ void main()
             (
                 vertexSource,
                 fragmentSource,
-                vir::Shader::ConstructFrom::SourceCode
+                vir::Shader::ConstructFrom::SourceCode,
+                bindingTable
             );
-        CubemapResource::Preview::shader->bind();
-        CubemapResource::Preview::shader->setUniformInt("cubemap", 0);
     }
     if (!CubemapResource::Preview::quad.valid())
         CubemapResource::Preview::quad = UPtr<vir::Quad>(new vir::Quad(2,2,0));

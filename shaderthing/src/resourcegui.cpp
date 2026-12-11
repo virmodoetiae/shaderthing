@@ -233,6 +233,13 @@ void Resource::renderSettingsGui
                 vir::TextureBuffer::FilterMode::Linear
             )
                 continue;
+            // Integer textures can only be sampled with Nearest filters
+            if
+            (
+                isInternalFormatUnsigned() &&
+                e.first != FilterMode::Nearest
+            )
+                continue;
             if (ImGui::Selectable(e.second.c_str()))
                 setMagFilterMode(e.first);
         }
@@ -256,7 +263,6 @@ void Resource::renderSettingsGui
             if
             (
                 isInternalFormatUnsigned() &&
-                e.first != FilterMode::Linear &&
                 e.first != FilterMode::Nearest
             )
                 continue;
