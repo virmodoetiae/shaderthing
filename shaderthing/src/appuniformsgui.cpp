@@ -992,8 +992,9 @@ bool App::renderUniformsTableRowGui
         case vir::Uniform::Type::Bool :
         {
             auto value = uniform->getValue<bool>();
-            if (ImGui::Checkbox((value) ? "true" : "false", &value))
+            if (ImGui::Button((value) ? "true" : "false", ImVec2(-1, 0)))
             {
+                value = !value;
                 uniform->setValue(value, Type::Bool);
                 if (named)
                 {

@@ -172,19 +172,25 @@ public:
     };
     static GUI gui;
 
+    // isNameInUse(name) is true if name is that of a layer or of a resource
+    // other than this one, as names are unique across both, which resources
+    // cannot check by themselves as they do not know the layers
     void                   renderActionsButtonGui
     (
         UPtrVector<Resource>& resources,
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     );
     virtual void           renderSettingsGui
     (
         const UPtrVector<Resource>& resources,
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     );
     virtual void           renderReplaceButtonGui
     (
         const UPtrVector<Resource>& resources, 
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     ){}
     
@@ -447,6 +453,7 @@ public:
     void renderReplaceButtonGui
     (
         const UPtrVector<Resource>& resources, 
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     ) override;
 
@@ -512,6 +519,12 @@ public:
     {
         return unmanagedFrames_;
     }
+    // Data of the GIF file this animation was loaded from, empty if it was
+    // created from Texture2D frames
+    const std::vector<unsigned char>& initialData() const
+    {
+        return initialData_;
+    }
 
     // GUI ---------------------------------------------------------------------
 
@@ -550,6 +563,7 @@ public:
     void renderReplaceButtonGui
     (
         const UPtrVector<Resource>& resources, 
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     ) override;
 };
@@ -691,6 +705,7 @@ public:
     void renderReplaceButtonGui
     (
         const UPtrVector<Resource>& resources,
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     ) override;
 };
@@ -906,6 +921,7 @@ public:
     void renderSettingsGui
     (
         const UPtrVector<Resource>& resources,
+        const std::function<bool(const std::string&)>& isNameInUse,
         DeferredActionBuffer& dab
     ) override;
 };

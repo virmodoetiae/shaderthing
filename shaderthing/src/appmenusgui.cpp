@@ -695,8 +695,8 @@ void App::renderAboutShaderThingMenuGui()
         ImGui::Dummy({-1, vSpace});
         ImGui::Bullet(); ImGui::Text(
 "This software, or any derivative works, must not be used to violate or "
-"promote ideas that violate the sovereignity or the territorial integrity of "
-"the Repulic of Serbia. Furthermore, this software, or any derivative works, "
+"promote ideas that violate the sovereignty or the territorial integrity of "
+"the Republic of Serbia. Furthermore, this software, or any derivative works, "
 "must not be used to harm or defame or promote ideas that harm or defame the "
 "Serbian nation. ");
         ImGui::Dummy({-1, vSpace});
@@ -729,23 +729,37 @@ if (ImGui::IsItemHovered() && ImGui::BeginTooltip()){                       \
     ImGui::EndTooltip();}
 
         ACKNOWLEDGE(
-"OpenGL (v3.3.0 through v4.6.0 supported)         ", "[D]", "Dynamically linked")
+"OpenGL (v3.3.0 through v4.6.0 supported)             ", "[D]", "Dynamically linked")
         ACKNOWLEDGE(
-"GLAD - OpenGL loader, v0.1.34                    ", "[S]", "Statically linked")
+"GLAD - OpenGL loader, v0.1.36                        ", "[S]", "Statically linked")
         ACKNOWLEDGE(
-"GLFW - Window & input management, v3.4           ", "[S]", "Statically linked")
+"GLFW - Window & input management, v3.4               ", "[S]", "Statically linked")
         ACKNOWLEDGE(
-"GLM - OpenGL mathematics, v0.9.9.9               ", "[H]", "Header-only")
+"GLM - OpenGL mathematics, v0.9.9.8                   ", "[H]", "Header-only")
         ACKNOWLEDGE(
-"STB - Image read/write operations, v2.28         ", "[H]", "Header-only")
+"Dear ImGui - Immediate mode GUI, v1.91.5-docking     ", "[S]", "Statically linked")
         ACKNOWLEDGE(
-"Dear ImGui - Immediate mode GUI, v1.91.5-docking ", "[S]", "Statically linked")
+"ImGuiColorTextEdit - ImGui-based text editor (mod.)  ", "[S]", "Statically linked")
         ACKNOWLEDGE(
-"ColorTextEditor - ImGui-based text editor (mod.) ", "[S]", "Statically linked")
+"PortableFileDialogs - Native OS dialogs, v1.00 (mod.)", "[S]", "Statically linked")
         ACKNOWLEDGE(
-"PortableFileDialogs - Native OS dialogs, v0.1.0  ", "[H]", "Header-only")
+"STB - Image read/write operations, v2.28 & v1.16     ", "[H]", "Header-only")
         ACKNOWLEDGE(
-"RapidJSON - JSON file read/write ops., v1.1.0    ", "[H]", "Header-only")
+"RapidJSON - JSON file read/write operations, v1.1.0  ", "[H]", "Header-only")
+        ACKNOWLEDGE(
+"BCDEC - BC-compressed image decompression, v0.985    ", "[H]", "Header-only")
+        ACKNOWLEDGE(
+"Zstandard - Lossless data compression, v1.5.7        ", "[S]", "Statically linked")
+        ACKNOWLEDGE(
+"gif-h - GIF encoder (LZW code adapted)               ", "[S]", "Statically linked")
+        ACKNOWLEDGE(
+"IconFontCppHeaders - Icon font C++ headers           ", "[H]", "Header-only")
+        ACKNOWLEDGE(
+"Font Awesome Free - Icon font, v5.15.4               ", "[E]", "Embedded")
+        ACKNOWLEDGE(
+"Cousine - Monospace font, v1.20                      ", "[E]", "Embedded")
+        ACKNOWLEDGE(
+"Droid Sans Fallback - CJK font, v2.55b               ", "[E]", "Embedded")
         ImGui::Dummy({-1, vSpace});
         ImGui::PopTextWrapPos();
 

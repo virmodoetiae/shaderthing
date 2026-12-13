@@ -187,9 +187,20 @@ void App::renderResourcesTableRowGui(int row)
         ImGui::EndTooltip();
     }
     ImGui::SameLine();
+    // Names are unique across layers and resources, which is checked here
+    // as resources do not know the layers
+    auto isNameInUse = [this, skip = resource.get()](const std::string& name)
+    {
+        return isLayerOrResourceNameInUse(name, nullptr, skip);
+    };
     // Any shader recompilation required by the changes made is requested by
     // the resource itself (see compileShadersIfRequestedByResources)
-    resource->renderActionsButtonGui(resources, deferredActionBuffer);
+    resource->renderActionsButtonGui
+    (
+        resources,
+        isNameInUse,
+        deferredActionBuffer
+    );
     if
     (
         resource->type() == Resource::Type::Texture2D &&
@@ -208,21 +219,7 @@ affect any cubemaps or animations using this texture)");
     if (resource->type() != Resource::Type::Framebuffer)
     {
         if (ImGui::InputText("##resourceName", resource->namePtr()))
-        {
-            Helpers::enforceUniqueName
-            (
-                *(resource->namePtr()),
-                [this, &resource](const std::string& name)
-                {
-                    return isLayerOrResourceNameInUse
-                    (
-                        name,
-                        nullptr,
-                        resource.get()
-                    );
-                }
-            );
-        }
+            Helpers::enforceUniqueName(*(resource->namePtr()), isNameInUse);
     }
     else
         ImGui::Text(resource->name().c_str());
@@ -466,7 +463,8 @@ void App::renderLoadResourceFromFileMenuItemGui
             (
                 dialogTitle,
                 dialogFilters,
-                "."
+                ".",
+                true // Multiple selection
             )
         )
         {
@@ -476,35 +474,49 @@ void App::renderLoadResourceFromFileMenuItemGui
                 {
                     if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
-                    auto filepath = FileDialog::instance().selection().front();
-                    UPtr<Resource> resource = ResourceType::create(filepath);
-                    if (!resource.valid())
+                    const auto& filepaths = FileDialog::instance().selection();
+                    std::string invalidFilenames;
+                    int nInvalid = 0;
+                    for (const auto& filepath : filepaths)
                     {
-                        // TODO actual popup modal mechanism would be better
-                        StatusBar::queueTemporaryMessage(
-                            "Selected file is invalid or corrupted");
-                        return;
-                    }
-                    resources.push_back
-                    (
-                        std::move(resource)
-                    );
-                    std::string name = Helpers::filename(filepath);
-                    const Resource* added = resources.back().get();
-                    Helpers::enforceUniqueName
-                    (
-                        name, 
-                        [this, added](const std::string& candidate)
+                        UPtr<Resource> resource =
+                            ResourceType::create(filepath);
+                        std::string name = Helpers::filename(filepath);
+                        if (!resource.valid())
                         {
-                            return isLayerOrResourceNameInUse
-                            (
-                                candidate,
-                                nullptr,
-                                added
-                            );
+                            invalidFilenames +=
+                                (nInvalid++ > 0 ? ", " : "") + name;
+                            continue;
                         }
-                    );
-                    resources.back()->setName(name);
+                        Helpers::enforceUniqueName
+                        (
+                            name,
+                            [this](const std::string& candidate)
+                            {
+                                return isLayerOrResourceNameInUse
+                                (
+                                    candidate,
+                                    nullptr
+                                );
+                            }
+                        );
+                        resource->setName(name);
+                        resources.push_back(std::move(resource));
+                    }
+                    if (nInvalid == 0)
+                        return;
+                    // TODO actual popup modal mechanism would be better
+                    if (filepaths.size() == 1)
+                        StatusBar::queueTemporaryMessage
+                        (
+                            "Selected file is invalid or corrupted"
+                        );
+                    else
+                        StatusBar::queueTemporaryMessage
+                        (
+                            "Invalid or corrupted files not loaded: "+
+                            invalidFilenames
+                        );
                 },
                 []() -> bool
                 {

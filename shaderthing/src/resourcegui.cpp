@@ -25,6 +25,7 @@
 #include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/resource.h"
+#include "shaderthing/include/statusbar.h"
 
 namespace ShaderThing
 {
@@ -105,6 +106,7 @@ are saved, and it is blank when the project is loaded)");
 void Resource::renderActionsButtonGui
 (
     UPtrVector<Resource>& resources,
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -121,7 +123,7 @@ void Resource::renderActionsButtonGui
     }
     if (ImGui::BeginPopup("##resourceSettings"))
     {
-        renderSettingsGui(resources, dab);
+        renderSettingsGui(resources, isNameInUse, dab);
         ImGui::EndPopup();
     }
 }
@@ -131,6 +133,7 @@ void Resource::renderActionsButtonGui
 void Resource::renderSettingsGui
 (
     const UPtrVector<Resource>& resources,
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -445,7 +448,7 @@ void Resource::renderSettingsGui
     ImGui::SeparatorText("Contents");
     if (saveContents != nullptr)
         renderSaveContentsGui(*saveContents);
-    renderReplaceButtonGui(resources, dab);
+    renderReplaceButtonGui(resources, isNameInUse, dab);
     if (type_ == Resource::Type::Texture2D)
     {
         auto texture = (Texture2DResource*)this;
@@ -534,6 +537,58 @@ void Resource::renderSettingsGui
             }
         }
     }
+    else if (type_ == Resource::Type::AnimatedTexture2D)
+    {
+        // Only animations loaded from GIF files can be exported, as the data
+        // of said files is written as-is
+        auto animation = (AnimatedTexture2DResource*)this;
+        bool disabled = animation->initialData().empty();
+        ImGui::BeginDisabled(disabled);
+        if (ImGui::Button("Export", {-1, 0}))
+        {
+            if
+            (
+                FileDialog::instance().runSaveFileDialog
+                (
+                    "Save animation to",
+                    {"GIF files (.gif)", "*.gif"}
+                )
+            )
+            {
+                dab.add
+                (
+                    [animation]()
+                    {
+                        if (!FileDialog::instance().hasSelection()) // Cancelled
+                            return;
+                        auto filepath =
+                            FileDialog::instance().selection().front();
+                        const auto& data = animation->initialData();
+                        if (!Helpers::writeFile(filepath, data))
+                            StatusBar::queueTemporaryMessage
+                            (
+                                "Could not write '"+filepath+"'"
+                            );
+                    },
+                    [](){return FileDialog::instance().isDone();}
+                );
+            }
+        }
+        ImGui::EndDisabled();
+        if
+        (
+            disabled &&
+            ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
+            ImGui::BeginTooltip()
+        )
+        {
+            ImGui::Text
+            (
+                "Only animations loaded from GIF files can be exported"
+            );
+            ImGui::EndTooltip();
+        }
+    }
 }
 
 //----------------------------------------------------------------------------//
@@ -541,6 +596,7 @@ void Resource::renderSettingsGui
 void LayerResource::renderSettingsGui
 (
     const UPtrVector<Resource>& resources,
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -636,6 +692,7 @@ as a side effect, proceed with care!)"
 void Texture2DResource::renderReplaceButtonGui
 (
     const UPtrVector<Resource>& resources, 
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -658,7 +715,7 @@ void Texture2DResource::renderReplaceButtonGui
         {
             dab.add
             (
-                [this, &resources]()
+                [this, isNameInUse]()
                 {
                     if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
@@ -667,12 +724,7 @@ void Texture2DResource::renderReplaceButtonGui
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
-                    Helpers::enforceUniqueName
-                    (
-                        name, 
-                        resources, 
-                        (Resource*)this
-                    );
+                    Helpers::enforceUniqueName(name, isNameInUse);
                     setName(name);
                 },
                 []() -> bool
@@ -951,6 +1003,7 @@ bool AnimatedTexture2DResource::renderEditorButtonGui
 void AnimatedTexture2DResource::renderReplaceButtonGui
 (
     const UPtrVector<Resource>& resources, 
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -971,7 +1024,7 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
         {
             dab.add
             (
-                [this, &resources]()
+                [this, isNameInUse]()
                 {
                     if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
@@ -980,12 +1033,7 @@ void AnimatedTexture2DResource::renderReplaceButtonGui
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
-                    Helpers::enforceUniqueName
-                    (
-                        name,
-                        resources,
-                        (Resource*)this
-                    );
+                    Helpers::enforceUniqueName(name, isNameInUse);
                     setName(name);
                 },
                 []() -> bool
@@ -1260,6 +1308,7 @@ bool CubemapResource::BlankEditorGuiData::renderResolutionEditorGui
 void CubemapResource::renderReplaceButtonGui
 (
     const UPtrVector<Resource>& resources,
+    const std::function<bool(const std::string&)>& isNameInUse,
     DeferredActionBuffer& dab
 )
 {
@@ -1280,7 +1329,7 @@ void CubemapResource::renderReplaceButtonGui
         {
             dab.add
             (
-                [this, &resources]()
+                [this, isNameInUse]()
                 {
                     if (!FileDialog::instance().hasSelection()) // Cancelled
                         return;
@@ -1289,12 +1338,7 @@ void CubemapResource::renderReplaceButtonGui
                     if (!set(filepath))
                         return;
                     std::string name = Helpers::filename(filepath);
-                    Helpers::enforceUniqueName
-                    (
-                        name,
-                        resources,
-                        (Resource*)this
-                    );
+                    Helpers::enforceUniqueName(name, isNameInUse);
                     setName(name);
                 },
                 []() -> bool
