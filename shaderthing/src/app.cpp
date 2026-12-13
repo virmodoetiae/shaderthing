@@ -368,14 +368,6 @@ void App::update()
             su.rndGenerator
         );
 
-    // iUserAction, if true, was submitted for the frame just rendered, so it
-    // is reset before checking for new user actions, which set it for the next
-    if (su.iUserAction)
-    {
-        su.iUserAction = false;
-        su.toggles.updateDataRangeII = true;
-    }
-
     if 
     (
         su.iWASD != su.shaderCamera->position() ||
@@ -822,9 +814,35 @@ void App::compileShadersIfRequestedByResources()
 
 void App::setRenderingTiles(int nTiles)
 {
+    nTiles = std::max(nTiles, 1);
+
+    // Applied only once all tiles of the frame being rendered, if any, have
+    // been rendered, i.e., right away if between frames, as the next frame
+    // would otherwise read, as the previous frame, one rendered in part only.
+    // Of the deferred requests, only the latest one is applied
+    if (renderState.tileIndex != 0)
+    {
+        renderState.nTilesRequested = nTiles;
+        deferredActionBuffer.add
+        (
+            [this, nTiles]()
+            {
+                if (renderState.nTilesRequested != (unsigned int)nTiles)
+                    return;
+                renderState.nTilesRequested = 0;
+                setRenderingTiles(nTiles);
+            },
+            [this]()
+            {
+                return renderState.tileIndex == 0;
+            }
+        );
+        return;
+    }
+    renderState.nTilesRequested = 0;
+
     if (layers.size() == 0)
         return;
-    nTiles = std::max(nTiles, 1);
     renderState.isTiledRenderingEnabled = nTiles > 1;
     renderState.nTilesCache = renderState.nTiles;
     renderState.nTiles = nTiles;
@@ -876,6 +894,30 @@ RenderResult App::renderShaders()
     // after this: values are read on submission, so whatever sets the toggle
     // before rendering (e.g., the GUI, beginExport) reaches the GPU this frame
     auto& su = *(sharedUniforms);
+
+    // The following was devised to make iUserAction work when tiled rendering
+    // is enabled.
+    // A user action since the last render makes the iUserAction uniform true
+    // for as many rendered frames as there are rendering tiles, so that each
+    // tile is rendered once with it (i.e., for one frame without tiles), a new
+    // user action restarting the count
+    if (su.iUserAction)
+    {
+        su.iUserAction = false;
+        su.nUserActionRendersLeft = std::max(renderState.nTiles, 1u);
+    }
+    bool userAction = su.nUserActionRendersLeft > 0;
+    if (userAction && renderFrame)
+        --su.nUserActionRendersLeft;
+    if (userAction != su.iUserActionValue)
+    {
+        su.iUserActionValue = userAction;
+        su.fragment.uniformBuffer->markUniformForSubmission
+        (
+            su.iUserActionUniform.get()
+        );
+    }
+
     if (su.toggles.updateDataRangeII)
     {
         su.fragment.uniformBuffer->markContiguousUniformsForSubmission

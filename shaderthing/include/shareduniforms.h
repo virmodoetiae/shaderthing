@@ -45,6 +45,12 @@ struct SharedUniforms
     UPtr<vir::Camera>        shaderCamera;
     // Random number generator
     std::mt19937_64          rndGenerator;
+    // Value of the iUserAction uniform, which is not iUserAction itself: that
+    // one is set by user actions, and consumed by App::renderShaders, which
+    // keeps this true for one render of each rendering tile, if tiled rendering
+    // is enabled
+    bool                     iUserActionValue = false;
+    unsigned int             nUserActionRendersLeft = 0;
     
     float      iTime          = 0.f;
     float      iTimeDelta     = 0.f;

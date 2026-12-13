@@ -534,9 +534,13 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
                     if (FileDialog::instance().hasSelection())
                         beginExport();
                 },
+                // Also between frames, so that the rendering tiles, if any,
+                // are reset to one right away by beginExport
                 [this]()
                 {
-                    return FileDialog::instance().isDone();
+                    return 
+                        FileDialog::instance().isDone() &&
+                        renderState.tileIndex == 0;
                 }
             );
         }

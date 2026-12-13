@@ -76,7 +76,10 @@ further reduction of the shader rendering frame rate)");
         }
         ImGui::SameLine();
         ImGui::PushItemWidth(8.f*ImGui::GetFontSize());
-        int nRenderingTiles = renderState.nTiles;
+        int nRenderingTiles = 
+            renderState.nTilesRequested > 0 ?
+            renderState.nTilesRequested :
+            renderState.nTiles;
         if (renderState.isPaused)
             ImGui::BeginDisabled();
         if (ImGui::InputInt("##nRenderingTiles", &nRenderingTiles))

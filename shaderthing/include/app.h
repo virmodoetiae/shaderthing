@@ -62,6 +62,9 @@ struct RenderState
     unsigned int      tileIndex               = 0;
     unsigned int      nTiles                  = 1;
     unsigned int      nTilesCache;
+    // Requested via the GUI, but not applied until the frame being rendered
+    // is complete, 0 if none
+    unsigned int      nTilesRequested         = 0;
     float             lowerFpsLimit           = 5.0;
     struct Toggles
     {

@@ -122,7 +122,7 @@ void SharedUniforms::initialize
 
     iUserActionUniform = Uniform::create(&fragment).getWeak();
     iUserActionUniform->name() = "iUserAction";
-    iUserActionUniform->setValuePtr(&iUserAction, Uniform::Type::Bool);
+    iUserActionUniform->setValuePtr(&iUserActionValue, Uniform::Type::Bool);
     iUserActionUniform->gui.showBounds = false;
 
     iExportUniform = Uniform::create(&fragment).getWeak();
