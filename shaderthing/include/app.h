@@ -192,6 +192,20 @@ public:
 
     void removeLayerFromResources(WPtr<Layer> layer);
 
+    bool isLayerOrResourceNameInUse
+    (
+        const std::string& name,
+        const Layer* skipLayer,
+        const Resource* skipResource = nullptr
+    ) const;
+
+    bool isUniformNameInUse
+    (
+        const std::string& name,
+        const Uniform* uniform,
+        bool isShared
+    ) const;
+
     void assignResourceToUniform
     (
         const UPtr<Resource>& resource, 

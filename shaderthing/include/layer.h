@@ -195,6 +195,10 @@ public:
 
     void setFramebufferMinFilterMode(FilterMode mode);
 
+    // Makes the name of this layer unique across all layers and resources
+    // (see App::isLayerOrResourceNameInUse). Returns true if it was changed
+    bool enforceUniqueName();
+
     // Logic -------------------------------------------------------------------
 
     void rebuildFramebuffers

@@ -40,14 +40,7 @@ void Layer::renderMenuGui()
         std::sprintf(label.get(), "##layer%dInputText", id);
         ImGui::PushItemWidth(entryWidth);
         if (ImGui::InputText(label.get(), &name_))
-        {
-            Helpers::enforceUniqueName
-            (
-                name_,
-                app_.layers,
-                this
-            );
-        }
+            enforceUniqueName();
         ImGui::PopItemWidth();
         
         static std::map<Layer::RenderState::Target, const char*> 

@@ -192,9 +192,7 @@ void Uniform::loadAllFrom
         }
         uniform->gui.bounds = {min, max};
         uniform->name() = uniformName;
-        if (uniform->resourceResolutionUniform().valid())
-            uniform->resourceResolutionUniform()->name() = 
-                uniform->name()+"Resolution";
+        uniform->updateResourceResolutionUniformName();
     }
 }
 
@@ -235,6 +233,7 @@ void Uniform::deleteSelf()
         this
     );
     std::size_t index = std::distance(owner_->uniforms.begin(), it);
+    deleteResourceResolutionUniform();
     owner_->uniforms.erase(owner_->uniforms.begin()+index);
 }
 
@@ -262,6 +261,16 @@ void Uniform::deleteResourceResolutionUniform()
             owner_->uniforms.erase(owner_->uniforms.begin()+index);
         }
     }
+}
+
+//----------------------------------------------------------------------------//
+
+void Uniform::updateResourceResolutionUniformName()
+{
+    if (!resourceResolutionUniform_.valid())
+        return;
+    resourceResolutionUniform_->name() =
+        name().empty() ? "" : name()+"Resolution";
 }
 
 //----------------------------------------------------------------------------//
@@ -511,7 +520,7 @@ void Uniform::setResourcePtr(Resource* resource)
         resourceResolutionUniform_->managedType = 
             ManagedType::ResourceResolution;
     }
-    resourceResolutionUniform_->name() = name()+"Resolution";
+    updateResourceResolutionUniformName();
     if (is3D)
         resourceResolutionUniform_->setValue
         (

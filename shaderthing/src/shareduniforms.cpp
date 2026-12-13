@@ -77,8 +77,9 @@ void SharedUniforms::initialize
     );
     iMVPUniform->gui.showBounds = false;
 
+    // 16 KiB being the minimum guaranteed GL_MAX_UNIFORM_BLOCK_SIZE
     fragment.uniformBuffer = 
-            vir::DynamicUniformBuffer::create(8196, "sharedUniformBlock");
+            vir::DynamicUniformBuffer::create(16384, "sharedUniformBlock");
     fragment.uniformBuffer->bind();
     fragment.uniformBufferBindingPoint = 0;
     fragment.uniformBuffer->setBindingPoint

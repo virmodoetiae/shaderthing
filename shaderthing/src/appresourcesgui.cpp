@@ -212,8 +212,15 @@ affect any cubemaps or animations using this texture)");
             Helpers::enforceUniqueName
             (
                 *(resource->namePtr()),
-                resources,
-                resource.get()
+                [this, &resource](const std::string& name)
+                {
+                    return isLayerOrResourceNameInUse
+                    (
+                        name,
+                        nullptr,
+                        resource.get()
+                    );
+                }
             );
         }
     }
@@ -483,11 +490,19 @@ void App::renderLoadResourceFromFileMenuItemGui
                         std::move(resource)
                     );
                     std::string name = Helpers::filename(filepath);
+                    const Resource* added = resources.back().get();
                     Helpers::enforceUniqueName
                     (
                         name, 
-                        resources, 
-                        resources.back().get()
+                        [this, added](const std::string& candidate)
+                        {
+                            return isLayerOrResourceNameInUse
+                            (
+                                candidate,
+                                nullptr,
+                                added
+                            );
+                        }
                     );
                     resources.back()->setName(name);
                 },

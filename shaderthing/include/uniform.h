@@ -129,6 +129,11 @@ public:
     // (W x H or W x H x D) of the wrapped resource
     WPtr<Uniform> resourceResolutionUniform() const {return resourceResolutionUniform_;};
 
+    // Names the resolution uniform, if any, <name>Resolution after this
+    // uniform, or leaves it unnamed if this uniform is unnamed, so that the
+    // resolution uniforms of different unnamed uniforms never clash
+    void updateResourceResolutionUniformName();
+
     // To enable compatibility with Helpers::enforceUniqueName
     std::string& name() { return vir::Uniform::name; }
     const std::string& name() const { return vir::Uniform::name; }

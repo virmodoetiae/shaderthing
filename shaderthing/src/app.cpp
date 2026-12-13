@@ -1015,16 +1015,35 @@ void main(){fragColor = vec4(0, 0, 0, .5);})",
 
 //----------------------------------------------------------------------------//
 
+// True if resource is the resource of layer
+static bool isResourceOfLayer(const Resource* resource, const Layer* layer)
+{
+    return
+        layer != nullptr &&
+        resource->type() == Resource::Type::Framebuffer &&
+        static_cast<const LayerResource*>(resource)->layer().get() == layer;
+}
+
+//----------------------------------------------------------------------------//
+
 void App::addLayerToResources(WPtr<Layer> layer)
 {
-    for (int i=0; i<(int)resources.size(); i++)
+    for (auto& resource : resources)
     {
-        UPtr<Resource>& resource = resources[i];
-        if (resource->type() != Resource::Type::Framebuffer)
-            continue;
-        if (resource->name() == layer->name())
+        if (isResourceOfLayer(resource.get(), layer.get()))
             return;
     }
+    // A layer that is not a resource yet might have the name of one (e.g., a
+    // texture named after it while it was not rendering to a framebuffer, or
+    // in projects saved before names were unique across layers and resources)
+    std::string name0 = layer->name();
+    if (layer->enforceUniqueName())
+        StatusBar::queueTemporaryMessage
+        (
+            "Layer '"+name0+"' renamed to '"+layer->name()+
+            "', as a resource has the same name",
+            3*StatusBar::defaultMessageDuration
+        );
     UPtr<Resource>& resource = 
         resources.emplace_back(LayerResource::create(layer));
     resource->setName(layer->namePtr());
@@ -1036,15 +1055,90 @@ void App::removeLayerFromResources(WPtr<Layer> layer)
 {
     for (int i=0; i<(int)resources.size(); i++)
     {
-        UPtr<Resource>& resource = resources[i];
-        if (resource->type() != Resource::Type::Framebuffer)
+        if (!isResourceOfLayer(resources[i].get(), layer.get()))
             continue;
-        if (resource->name() == layer->name())
-        {
-            resources.erase(resources.begin()+i);
-            return;
-        }
+        resources.erase(resources.begin()+i);
+        return;
     }
+}
+
+//----------------------------------------------------------------------------//
+
+bool App::isLayerOrResourceNameInUse
+(
+    const std::string& name,
+    const Layer* skipLayer,
+    const Resource* skipResource
+) const
+{
+    for (auto& layer : layers)
+    {
+        if (layer.get() != skipLayer && layer->name() == name)
+            return true;
+    }
+    for (auto& resource : resources)
+    {
+        if
+        (
+            resource.get() == skipResource ||
+            isResourceOfLayer(resource.get(), skipLayer)
+        )
+            continue;
+        if (resource->name() == name)
+            return true;
+    }
+    return false;
+}
+
+//----------------------------------------------------------------------------//
+
+bool App::isUniformNameInUse
+(
+    const std::string& name,
+    const Uniform* uniform,
+    bool isShared
+) const
+{
+    if (name.empty())
+        return false;
+    const Uniform* resolutionUniform =
+        uniform->resourceResolutionUniform().get();
+    auto isInUse = [this, uniform, resolutionUniform, isShared]
+    (
+        const std::string& candidate
+    )
+    {
+        auto isInUseIn = [uniform, resolutionUniform, &candidate]
+        (
+            const UniformContainer& uniformContainer
+        )
+        {
+            for (auto& u : uniformContainer.uniforms)
+            {
+                if
+                (
+                    u.get() != uniform &&
+                    u.get() != resolutionUniform &&
+                    u->name() == candidate
+                )
+                    return true;
+            }
+            return false;
+        };
+        if (isInUseIn(sharedUniforms->fragment))
+            return true;
+        for (auto& layer : layers)
+        {
+            if (!isShared && &layer->fragment != uniform->owner())
+                continue;
+            if (isInUseIn(layer->fragment))
+                return true;
+        }
+        return false;
+    };
+    return
+        isInUse(name) ||
+        (resolutionUniform != nullptr && isInUse(name+"Resolution"));
 }
 
 //----------------------------------------------------------------------------//

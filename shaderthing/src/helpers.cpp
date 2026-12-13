@@ -13,6 +13,7 @@
 
 */
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <ctime>
@@ -197,6 +198,31 @@ std::string randomString(const unsigned int size)
     for (unsigned int i = 0; i < size; ++i)
         tmp += alphanum[rand() % (sizeof(alphanum) - 1)];
     return tmp;
+}
+
+//----------------------------------------------------------------------------//
+
+void enforceUniqueName
+(
+    std::string& name,
+    const std::function<bool(const std::string&)>& isNameInUse,
+    bool disallowSpaces
+)
+{
+    if (name == "")
+        name = Helpers::randomString(6);
+    if (disallowSpaces)
+        std::replace(name.begin(), name.end(), ' ', '_');
+    const std::string name0(name);
+    int index = 2;
+    while (isNameInUse(name))
+    {
+        if (disallowSpaces)
+            name = name0 + "_" + std::to_string(index);
+        else
+            name = name0 + " (" + std::to_string(index) + ")";
+        ++index;
+    }
 }
 
 //----------------------------------------------------------------------------//

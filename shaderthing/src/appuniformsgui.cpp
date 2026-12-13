@@ -828,6 +828,20 @@ bool App::renderUniformsTableRowGui
             (
                 [&uniform, layer, this]()
                 {
+                    // Once shared, a uniform is declared in all layers
+                    if
+                    (
+                        !uniform->isSharedByUser &&
+                        isUniformNameInUse(uniform->name(), uniform.get(), true)
+                    )
+                    {
+                        StatusBar::queueTemporaryMessage
+                        (
+                            "Uniform '"+uniform->name()+"' not shared, as "
+                            "another layer has a uniform with the same name"
+                        );
+                        return;
+                    }
                     uniform->isSharedByUser = !uniform->isSharedByUser;
                     if (uniform->isSharedByUser) // Status changed to shared
                         uniform->setOwner(&sharedUniforms->fragment);
@@ -860,19 +874,52 @@ bool App::renderUniformsTableRowGui
         ImGui::Text(uniform->name().c_str());
     else
     {
-        if (ImGui::InputText("##uniformName", &uniform->name()))
+        // Uniforms that do not fit in their uniform block are not declared
+        // (see vir::DynamicUniformBuffer::fits)
+        const auto& buffer = uniform->owner()->uniformBuffer;
+        bool fits = buffer->fits(uniform.get());
+        if (!fits)
+            ImGui::PushStyleColor(ImGuiCol_Text, {1,0,0,1}); // Red
+        bool renamed = ImGui::InputText("##uniformName", &uniform->name());
+        if (!fits)
+        {
+            ImGui::PopStyleColor();
+            if
+            (
+                ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) &&
+                ImGui::BeginTooltip()
+            )
+            {
+                ImGui::Text
+                (
+                    "Not declared: %s exceed the %d bytes available",
+                    uniform->isSharedByUser ?
+                    "the shared uniforms" :
+                    "the uniforms of this layer",
+                    (int)buffer->maxSize()
+                );
+                ImGui::EndTooltip();
+            }
+        }
+        if (renamed)
         {
             uniform->markForSubmissionToAllClientBuffers();
+            // Unique among all uniforms declared in the same shaders
             Helpers::enforceUniqueName
             (
                 uniform->name(),
-                layer->fragment.uniforms,
-                uniform.get(),
+                [this, &uniform](const std::string& name)
+                {
+                    return isUniformNameInUse
+                    (
+                        name,
+                        uniform.get(),
+                        uniform->isSharedByUser
+                    );
+                },
                 true
             );
-            if (uniform->resourceResolutionUniform().valid())
-                uniform->resourceResolutionUniform()->name() = 
-                    uniform->name()+"Resolution";
+            uniform->updateResourceResolutionUniformName();
             updateLayersDueToUniformTypeOrNameChanged
             (
                 uniform, 

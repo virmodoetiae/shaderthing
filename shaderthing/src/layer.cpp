@@ -16,6 +16,7 @@
 #include "vir/include/vir.h"
 
 #include "shaderthing/include/app.h"
+#include "shaderthing/include/helpers.h"
 #include "shaderthing/include/layer.h"
 #include "shaderthing/include/objectio.h"
 #include "shaderthing/include/postprocess.h"
@@ -139,6 +140,7 @@ Layer::Layer(unsigned int aId, App& app) :
     app_(app)
 {
     name_ = "Layer "+std::to_string(id);
+    enforceUniqueName(); // E.g., if a resource is named "Layer <id>"
 
     auto window = vir::Window::instance();
     setResolution
@@ -150,9 +152,10 @@ Layer::Layer(unsigned int aId, App& app) :
     // Init quad for rendering
     setDepth((float)app.layers.size()/Layer::nMaxLayers);
 
-    // Init unfiorm buffer storage
+    // Init uniform buffer storage, 16 KiB being the minimum guaranteed
+    // GL_MAX_UNIFORM_BLOCK_SIZE
     fragment.uniformBuffer = 
-        vir::DynamicUniformBuffer::create(1024, "privateUniformBlock");
+        vir::DynamicUniformBuffer::create(16384, "privateUniformBlock");
     // First two points taken by shared vertex shader uniform block and shared
     // fragment uniform block
     unsigned int bindingPoint = 2+id;
@@ -501,6 +504,22 @@ void Layer::setFramebufferMinFilterMode(FilterMode mode)
 
 //----------------------------------------------------------------------------//
 
+bool Layer::enforceUniqueName()
+{
+    const std::string name0(name_);
+    Helpers::enforceUniqueName
+    (
+        name_,
+        [this](const std::string& name)
+        {
+            return app_.isLayerOrResourceNameInUse(name, this);
+        }
+    );
+    return name_ != name0;
+}
+
+//----------------------------------------------------------------------------//
+
 void Layer::rebuildFramebuffers
 (
     const vir::TextureBuffer::InternalFormat& internalFormat, 
@@ -616,9 +635,7 @@ std::string Layer::fragmentShaderSourceHeader
             if (resource == nullptr)
                 continue;
             // Also update name of linked resolution uniform
-            if (u->resourceResolutionUniform().valid())
-                u->resourceResolutionUniform()->name() = u->name() +
-                    "Resolution";
+            u->updateResourceResolutionUniformName();
             int binding =
                 bindingTable.add(u.getWeak(), resource->internalFormat());
             if (binding != -1)
@@ -639,15 +656,40 @@ std::string Layer::fragmentShaderSourceHeader
     };
     addResourceUniforms(app_.sharedUniforms->fragment);
     addResourceUniforms(fragment);
+    // Uniforms that do not fit in their uniform block are not declared either
+    // (see vir::DynamicUniformBuffer::fits)
+    auto addUniformsNotFitting = [&notDeclared]
+    (
+        const UniformContainer& uniformContainer,
+        const std::string& uniformsDescription
+    )
+    {
+        const auto& buffer = uniformContainer.uniformBuffer;
+        for (auto& u : uniformContainer.uniforms)
+        {
+            if (u->name().size() == 0 || buffer->fits(u.get()))
+                continue;
+            notDeclared += "// "+u->name()+" not declared: "+
+                uniformsDescription+" exceed the "+
+                std::to_string(buffer->maxSize())+" bytes available\n";
+        }
+    };
+    addUniformsNotFitting(app_.sharedUniforms->fragment, "shared uniforms");
+    addUniformsNotFitting(fragment, "layer uniforms");
+    // Unnamed uniforms are declared under placeholder names, with a different
+    // prefix per block, as the members of both blocks share the same scope
     return
         vir::Shader::currentContextShadingLanguageDirectives() +
         "in      vec2   qc;\nin      vec2   tc;\nout     vec4   fragColor;\n" +
         app_.sharedStorage->shaderSource() +
-        app_.sharedUniforms->fragment.uniformBuffer->shaderSource() +
+        app_.sharedUniforms->fragment.uniformBuffer->shaderSource
+        (
+            "_unnamedSharedUniform"
+        ) +
         "\n" +
         bindingTable.shaderSource() +
         notDeclared +
-        fragment.uniformBuffer->shaderSource();
+        fragment.uniformBuffer->shaderSource("_unnamedUniform");
 }
 
 //----------------------------------------------------------------------------//
@@ -668,7 +710,11 @@ R"(layout (location=0) in vec3 iqc;
 layout (location=1) in vec2 itc;
 out vec2 qc;
 out vec2 tc;
-)" + sharedUniforms.vertex.uniformBuffer->shaderSource() +
+)" +
+        sharedUniforms.vertex.uniformBuffer->shaderSource
+        (
+            "_unnamedSharedUniform"
+        ) +
 R"(
 void main(){
     gl_Position = iMVP*vec4(iqc, 1.);
@@ -1041,8 +1087,12 @@ void Layer::renderShader
         // When reading from your own framebuffer, you should always read
         // from the buffer to which you are NOT writing to (the back buffer
         // is the one that is always being written, so read from the front
-        // one)
-        if (resource->name() == name_)
+        // one). Identified as such by layer, not by name
+        if
+        (
+            resource->type() == Resource::Type::Framebuffer &&
+            static_cast<LayerResource*>(resource)->layer().get() == this
+        )
         {
             vir::Framebuffer* sourceFramebuffer = 
                 renderState_.frontFramebuffer;

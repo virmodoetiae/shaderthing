@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -112,6 +113,19 @@ std::string getFormat
     unsigned int expDigits=2
 );
 
+// Appends the smallest index from 2 up to name, as " (2)" (or as "_2" if
+// disallowSpaces, in which case spaces are also replaced with underscores),
+// for which isNameInUse(name) is false. An empty name is replaced with a
+// random one first
+void enforceUniqueName
+(
+    std::string& name,
+    const std::function<bool(const std::string&)>& isNameInUse,
+    bool disallowSpaces=false
+);
+
+// As above, with the name in use if it is that of any of the items other
+// than skipItem
 template<typename T>
 void enforceUniqueName
 (
@@ -121,34 +135,20 @@ void enforceUniqueName
     bool disallowSpaces=false
 )
 {
-    if (name == "")
-        name = Helpers::randomString(6);
-    if (disallowSpaces)
-        std::replace(name.begin(), name.end(), ' ', '_');
-    std::string name0(name);
-    int index(2);
-    bool run(true);
-    while(run)
-    {
-        run = false;
-        for (const UPtr<T>& uitemi : items)
+    enforceUniqueName
+    (
+        name,
+        [&items, skipItem](const std::string& candidate)
         {
-            const T* itemi = uitemi.get();
-            if 
-            (
-                itemi->name() != name || 
-                (skipItem != nullptr && skipItem == itemi)
-            )
-                continue;
-            if (!run) 
-                run = true;
-            if (disallowSpaces)
-                name = name0 + "_" + std::to_string(index)+"";
-            else 
-                name = name0 + " (" + std::to_string(index)+")";
-            ++index;
-        }
-    }
+            for (const UPtr<T>& item : items)
+            {
+                if (item.get() != skipItem && item->name() == candidate)
+                    return true;
+            }
+            return false;
+        },
+        disallowSpaces
+    );
 }
 
 }
