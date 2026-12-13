@@ -279,11 +279,10 @@ void App::update()
     float timeStep;
     if (exportState.isActive)
     {
-        if 
-        (
-            renderState.passIndex == 
-            exportState.nRenderPasses-1
-        )
+        // renderShaders, which runs before this, has already moved passIndex
+        // on to the next pass, i.e., back to 0 if the pass just rendered was
+        // the last one of the frame being exported
+        if (renderState.passIndex == 0)
         {
             advanceFrame = true;
             timeStep = exportState.timeStep;
@@ -369,6 +368,14 @@ void App::update()
             su.rndGenerator
         );
 
+    // iUserAction, if true, was submitted for the frame just rendered, so it
+    // is reset before checking for new user actions, which set it for the next
+    if (su.iUserAction)
+    {
+        su.iUserAction = false;
+        su.toggles.updateDataRangeII = true;
+    }
+
     if 
     (
         su.iWASD != su.shaderCamera->position() ||
@@ -381,29 +388,15 @@ void App::update()
         su.toggles.updateDataRangeII = true;
     }
     
-    // Data range I is always updated, data range III is updated on the spot
-    // in setResolution, the keyboard data range is updated on the spot in
-    // onReceive(KeyPressEvent/KeyReleaseEvent)
+    // This would be the legacy 'dataRangeI' as it is always marked for sub. 
+    // The 'dataRangeII' is updated on request via the toggles, and marked
+    // right before uniform submission. 'dataRangeIII' is used for mouse/camera/
+    // keyboard inputs and is marked for sub in the EventManager
     su.fragment.uniformBuffer->markContiguousUniformsForSubmission
     (
         su.iFrameUniform.get(), 
         su.iRandomUniform.get()
     );
-    if (su.toggles.updateDataRangeII)
-    {
-        su.fragment.uniformBuffer->markContiguousUniformsForSubmission
-        (
-            su.iUserActionUniform.get(), 
-            su.iMouseUniform.get()
-        );
-        su.toggles.updateDataRangeII = false;
-    }
-
-    if (su.iUserAction) // Always reset
-    {
-        su.toggles.updateDataRangeII = true;
-        su.iUserAction = false;
-    }
 
     for (auto& resource : resources)
         resource->update({sharedUniforms->iTime, timeStep});
@@ -875,10 +868,23 @@ RenderResult App::renderShaders()
     if (exportState.isActive)
     {
         target = exportState.framebuffer.get();
-        nRenderPasses = exportState.nRenderPasses;
+        nRenderPasses = exportState.nRenderPassesOfCurrentFrame();
     }
     unsigned int iRenderPass = renderState.passIndex;
 
+    // Marked here, right before submission, rather than in update, which runs
+    // after this: values are read on submission, so whatever sets the toggle
+    // before rendering (e.g., the GUI, beginExport) reaches the GPU this frame
+    auto& su = *(sharedUniforms);
+    if (su.toggles.updateDataRangeII)
+    {
+        su.fragment.uniformBuffer->markContiguousUniformsForSubmission
+        (
+            su.iUserActionUniform.get(),
+            su.iMouseUniform.get()
+        );
+        su.toggles.updateDataRangeII = false;
+    }
     sharedUniforms->vertex.uniformBuffer->submitUniforms();
     sharedUniforms->fragment.uniformBuffer->submitUniforms();
 
@@ -895,7 +901,7 @@ RenderResult App::renderShaders()
                     continue;
                 case Layer::ExportSettings::FramebufferClearPolicy::
                     ClearOnFirstFrameExport:
-                    if (renderState.passIndex == 0)
+                    if (exportState.frameIndex == 0)
                         layer->clearFramebuffers();
                     break;
                 case Layer::ExportSettings::FramebufferClearPolicy::

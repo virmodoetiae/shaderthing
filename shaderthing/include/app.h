@@ -128,6 +128,21 @@ struct ExportState
     };
     Cache        cache                           = {};
     Toggles      toggles                         = {};
+
+    unsigned int nRenderPassesOfCurrentFrame() const
+    {
+        return 
+            areRenderPassesOnFirstFrameOnly && frameIndex > 0 ? 
+            1u : 
+            nRenderPasses;
+    }
+    unsigned int nRenderPassesTotal() const
+    {
+        return 
+            areRenderPassesOnFirstFrameOnly ? 
+            nRenderPasses + std::max(nFrames, 1u) - 1u :
+            nRenderPasses*std::max(nFrames, 1u);
+    }
 };
 
 //----------------------------------------------------------------------------//

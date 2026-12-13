@@ -546,15 +546,16 @@ ICON_FA_LOCK_OPEN " - The layer resolution will not rescale\nwith the output "
 
     if (es.isActive)
     {   
-        float progress = 
-            (
-                (float)es.frameIndex +
-                (float)renderState.passIndex/es.nRenderPasses
-            )/std::max(es.nFrames, 1u);
+        // In render passes, one of which is rendered per main loop iteration
+        unsigned int nPassesDone = 
+            es.frameIndex*es.nRenderPassesOfCurrentFrame() + 
+            renderState.passIndex;
+        if (es.areRenderPassesOnFirstFrameOnly && es.frameIndex > 0)
+            nPassesDone += es.nRenderPasses - 1u;
+        float progress = (float)nPassesDone/es.nRenderPassesTotal();
         float rate = 
             1./
-            es.nFrames/
-            es.nRenderPasses/
+            es.nRenderPassesTotal()/
             std::max
             (
                 vir::Window::instance()->time()->smoothOuterTimestep(), 
