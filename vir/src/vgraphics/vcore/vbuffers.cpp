@@ -1716,13 +1716,13 @@ uint32_t DynamicUniformBuffer::sizeOf(const Uniform* uniform) const
 
 bool DynamicUniformBuffer::addUniform(WeakPtr<Uniform> uniform)
 {
-    auto size = sizeOf(uniform.get());
-    if 
+    // Whether it fits or not is up to recalculateUniformSizesAndOffsets.
+    // Uniforms with no data (i.e., samplers, images) are added as well, as
+    // they take no space, and their type might change to one with data
+    if
     (
-        !uniform.valid() || 
-        uniformWrappersMap_.find(uniform.get()) != uniformWrappersMap_.end() ||
-        size == 0 ||
-        size_ + size > maxSize_
+        !uniform.valid() ||
+        uniformWrappersMap_.find(uniform.get()) != uniformWrappersMap_.end()
     )
         return false;
     auto uw = new UniformWrapper{uniform};
@@ -1731,11 +1731,10 @@ bool DynamicUniformBuffer::addUniform(WeakPtr<Uniform> uniform)
         uw->previous = uniformWrappers_.back();
         uniformWrappers_.back()->next = uw;
     }
-    if (!uniform->name.empty())
-    {
-        uw->markedForSubmission = true;
-        nUniformsMarkedForSubmission_++;
-    }
+    // Unnamed uniforms too, as they are declared under a placeholder name
+    // (see shaderSource)
+    uw->markedForSubmission = true;
+    nUniformsMarkedForSubmission_++;
     if (uniform->isValueArray())
     {
         uw->arraySubmissionIndexStart = 0u;
@@ -1800,47 +1799,69 @@ void DynamicUniformBuffer::recalculateUniformSizesAndOffsets()
     UniformWrapper* uw0 = nullptr;
     for (auto* uw : uniformWrappers_)
     {
-        auto alignment = alignmentOf(uw->uniform.get());
-        if (offset % alignment > 0)
-            offset += alignment - (offset % alignment);
-        if (uw0 == nullptr && uw->offset != offset)
-            uw0 = uw;
-        uw->offset = offset;
-        
-        auto size = sizeOf(uw->uniform.get());
-        if (uw0 == nullptr && uw->size != size)
-            uw0 = uw;
-        uw->size = size;
-        
-        auto typeSize = typeSizeOf(uw->uniform.get());
-        if (uw0 == nullptr && uw->typeSize != typeSize)
-            uw0 = uw;
-        uw->typeSize = typeSizeOf(uw->uniform.get());
-        
-        if (uw->isUniformArray())
+        // Uniforms that do not fit within maxSize_ take no space, so that the
+        // data never exceeds the size of rawBuffer_ (and of the buffer in
+        // GPU memory), and neither do expired uniforms (i.e., destroyed, but
+        // not yet removed from this buffer)
+        const Uniform* uniform = uw->uniform.get();
+        uint32_t uniformOffset = offset;
+        uint32_t size = 0u;
+        uint32_t typeSize = 0u;
+        uint32_t arrayElementSize = 0u;
+        bool fits = false;
+        if (uniform != nullptr)
         {
-            auto arrayElementSize = arrayElementSizeOf(uw->uniform.get());
-            if (uw0 == nullptr && uw->arrayElementSize != arrayElementSize)
-                uw0 = uw;
-            uw->arrayElementSize = arrayElementSize;
+            auto alignment = alignmentOf(uniform);
+            if (uniformOffset % alignment > 0)
+                uniformOffset += alignment - (uniformOffset % alignment);
+            size = sizeOf(uniform);
+            fits = uniformOffset + size <= maxSize_;
+        }
+        if (fits)
+        {
+            typeSize = typeSizeOf(uniform);
+            if (uniform->isValueArray())
+                arrayElementSize = arrayElementSizeOf(uniform);
         }
         else
-            uw->arrayElementSize = 0u;
-        
-        offset += uw->size;
+        {
+            uniformOffset = offset;
+            size = 0u;
+        }
+        if
+        (
+            uw0 == nullptr &&
+            (
+                uw->offset != uniformOffset ||
+                uw->size != size ||
+                uw->typeSize != typeSize ||
+                uw->arrayElementSize != arrayElementSize
+            )
+        )
+            uw0 = uw;
+        uw->offset = uniformOffset;
+        uw->size = size;
+        uw->typeSize = typeSize;
+        uw->arrayElementSize = arrayElementSize;
+        uw->fits = fits;
+        offset = uniformOffset + size;
     }
     size_ = offset;
-    // Minor issue: the maxSize_ can be exceeded even without adding new
-    // uniforms: it is sufficient to change the types of uniforms already
-    // in the buffer. How to handle this case? For the time being, whatever
 
     // Reupload the data of all uniforms subsequent to uw0
     while (uw0 != nullptr)
     {
-        markUniformForSubmission(uw0->uniform.get());
+        if (uw0->uniform.valid())
+            markUniformForSubmission(uw0->uniform.get());
         uw0 = uw0->next;
     }
     submitUniforms();
+}
+
+bool DynamicUniformBuffer::fits(const Uniform* uniform) const
+{
+    auto it = uniformWrappersMap_.find(uniform);
+    return it != uniformWrappersMap_.end() && it->second->fits;
 }
 
 bool DynamicUniformBuffer::markUniformForSubmission
@@ -1958,6 +1979,12 @@ void DynamicUniformBuffer::submitUniforms(bool forceSubmitAllUniforms)
                 someUniformsToBeDeleted = true;
                 continue;
             }
+            // No data, e.g., a sampler, whose native value might also be null
+            if (uw->size == 0)
+            {
+                uw->markedForSubmission = false;
+                continue;
+            }
             if (uw->uniform->isValueArray())
             {
                 const unsigned char* src;
@@ -2033,9 +2060,16 @@ void DynamicUniformBuffer::submitUniforms(bool forceSubmitAllUniforms)
                 uw = uw->next;
                 continue;
             }
-            if 
+            // No data, e.g., a sampler, whose native value might also be null,
+            // so not part of any block. Otherwise, it would never be unmarked
+            if (uw->markedForSubmission && uw->size == 0)
+            {
+                uw->markedForSubmission = false;
+                nUniformsMarkedForSubmission_--;
+            }
+            else if
             (
-                uw->markedForSubmission && 
+                uw->markedForSubmission &&
                 uw->uniform->getNativeValue() != nullptr
             )
             {

@@ -211,7 +211,10 @@ public :
     void bind() override;
     void unbind() override;
     void setBindingPoint(uint32_t) override;
-    std::string shaderSource() const override;
+    std::string shaderSource
+    (
+        std::string unnamedUniformPrefix = "unnamedUniform"
+    ) const override;
 };
 
 class OpenGLShaderStorageBuffer : public ShaderStorageBuffer

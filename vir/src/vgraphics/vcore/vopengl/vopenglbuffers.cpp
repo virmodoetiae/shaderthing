@@ -1596,7 +1596,10 @@ void OpenGLDynamicUniformBuffer::setBindingPoint(uint32_t bindingPoint)
     bindingPoint_ = bindingPoint;
 }
 
-std::string OpenGLDynamicUniformBuffer::shaderSource() const
+std::string OpenGLDynamicUniformBuffer::shaderSource
+(
+    std::string unnamedUniformPrefix
+) const
 {
     if (uniformWrappers_.empty() || name_.empty() || bindingPoint_ == -1)
         return "";
@@ -1629,17 +1632,26 @@ std::string OpenGLDynamicUniformBuffer::shaderSource() const
         layout += ", binding="+std::to_string(bindingPoint_);
     std::string source = "layout("+layout+") uniform " + name_ + " {\n";
     bool valid = false;
+    uint32_t nUnnamed = 0u;
     for (auto i=0; i<(int)uniformWrappers_.size(); i++)
     {
+        // Uniforms that take no space in this buffer, i.e., samplers and
+        // images (which are declared by a ShaderBindingTable instead),
+        // uniforms that do not fit and expired uniforms, are not declared
         auto& u = uniformWrappers_[i]->uniform;
-        if (u->name.empty() || typeSizeOf(u.get()) == 0)
+        if (!u.valid() || uniformWrappers_[i]->size == 0)
             continue;
-        source += "    "+uniformTypeToName.at(u->type())+" "+u->name;
+        // Unnamed uniforms are declared under a placeholder name
+        bool named = !u->name.empty();
+        source += "    "+uniformTypeToName.at(u->type())+" "+
+            (
+                named ?
+                u->name :
+                unnamedUniformPrefix+std::to_string(nUnnamed++)
+            );
         if (u->isValueArray())
             source += "["+std::to_string(u->valueArraySize())+"]";
-        source += ";";
-        if (i<(int)uniformWrappers_.size()-1)
-            source += "\n";
+        source += ";\n";
         valid = true;
     }
     if (valid)

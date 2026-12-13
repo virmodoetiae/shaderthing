@@ -659,6 +659,9 @@ protected :
         UniformWrapper* next = nullptr;
         bool markedForSubmission = false;
         bool markedForDeletion = false;
+        // False if the uniform does not fit within maxSize_, in which case it
+        // takes no space in the buffer (see recalculateUniformSizesAndOffsets)
+        bool fits = true;
         bool isUniformArray() const {return uniform->isValueArray();}
         bool operator==(const UniformWrapper& other) const 
         {
@@ -722,7 +725,14 @@ public :
     
     uint32_t id() const {return id_;}
     const std::string& name() const {return name_;}
-    
+    // Size of the data of all uniforms in this buffer that fit in it
+    uint32_t size() const {return size_;}
+    uint32_t maxSize() const {return maxSize_;}
+
+    // Adds a uniform to this buffer, unless it is not valid or already in
+    // this buffer, in which case false is returned. A uniform of a type with
+    // no data (i.e., a sampler or an image) takes no space in this buffer,
+    // and neither does one that does not fit in it, see fits
     bool addUniform(WeakPtr<Uniform> uniform);
     bool addUniform(const UniquePtr<Uniform>& uniform) 
     {
@@ -740,6 +750,12 @@ public :
     
     // To be called if the type of a uniform in this wrapper has changed
     void recalculateUniformSizesAndOffsets();
+    // True if the uniform is in this buffer and fits within its maximum size.
+    // A uniform that does not fit, e.g., because it was added to a full
+    // buffer, or because the uniforms before it in this buffer grew in size,
+    // stays in this buffer but takes no space in it: it is neither declared
+    // in shaderSource nor submitted, until enough space is freed for it
+    bool fits(const Uniform* uniform) const;
     // Marks a uniform for submission to the GPU on the next invokation of 
     // submitUniforms(false). If the uniform is an array, the entire array range
     // will be marked for submission
@@ -786,7 +802,13 @@ public :
     virtual void bind() = 0;
     virtual void unbind() = 0;
     virtual void setBindingPoint(uint32_t) = 0;
-    virtual std::string shaderSource() const = 0;
+    // GLSL declaration of this buffer's uniform block. Every uniform that
+    // takes space in this buffer is declared, unnamed ones under a placeholder
+    // name that beings with the specified 'unnamedUniformPrefix'
+    virtual std::string shaderSource
+    (
+        std::string unnamedUniformPrefix = "unnamedUniform"
+    ) const = 0;
 };
 
 //----------------------------------------------------------------------------//
