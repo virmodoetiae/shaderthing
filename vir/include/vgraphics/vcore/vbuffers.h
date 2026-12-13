@@ -104,6 +104,12 @@ protected:
     WrapMode wrapModes_[3];
     FilterMode magFilterMode_;
     FilterMode minFilterMode_;
+    // Texture unit this texture was last bound to by bind, -1 if none or if
+    // since unbound by unbind
+    int textureUnit_ = -1;
+    // Image unit this texture was last bound to by bindImage, -1 if none or
+    // if since unbound by unbindImage
+    int imageUnit_ = -1;
     TextureBuffer(InternalFormat internalFormat=InternalFormat::Undefined):
     id_(0),
     nDimensions_(0),
@@ -133,7 +139,11 @@ public:
     }
     virtual void bind(uint32_t  unit) = 0;
     virtual void bindImage(uint32_t unit, uint32_t level, ImageBindMode mode)=0;
+    // Leaves no texture bound at the texture unit this texture was last bound
+    // to by bind, if any (for the texture target of this texture)
     virtual void unbind() = 0;
+    // Leaves no image bound at the image unit this texture was last bound to
+    // by bindImage, if any
     virtual void unbindImage() = 0;
     virtual void setWrapMode
     (

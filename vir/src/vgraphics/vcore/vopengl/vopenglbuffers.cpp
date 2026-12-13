@@ -175,6 +175,21 @@ static bool isFilterModeSupported
         mode == TextureBuffer::FilterMode::Nearest;
 }
 
+// Leaves no image bound at an image unit, i.e., resets it to its default state
+static void unbindImageUnit(uint32_t unit)
+{
+    glBindImageTexture
+    (
+        unit,
+        0,
+        0,
+        GL_FALSE,
+        0,
+        GL_READ_ONLY,
+        GL_R8
+    );
+}
+
 //----------------------------------------------------------------------------//
 // Texture2D buffer ----------------------------------------------------------//
 //----------------------------------------------------------------------------//
@@ -345,6 +360,7 @@ void OpenGLTextureBuffer2D::bind(uint32_t unit)
 {
     glActiveTexture(GL_TEXTURE0+unit);
     glBindTexture(GL_TEXTURE_2D, id_);
+    textureUnit_ = unit;
 }
 
 void OpenGLTextureBuffer2D::bindImage
@@ -364,25 +380,24 @@ void OpenGLTextureBuffer2D::bindImage
         OpenGLImageBindMode(mode), 
         OpenGLInternalFormat(internalFormat_)
     );
+    imageUnit_ = unit;
 }
 
 void OpenGLTextureBuffer2D::unbind()
 {
+    if (textureUnit_ == -1)
+        return;
+    glActiveTexture(GL_TEXTURE0+textureUnit_);
     glBindTexture(GL_TEXTURE_2D, 0);
+    textureUnit_ = -1;
 }
 
 void OpenGLTextureBuffer2D::unbindImage()
 {
-    glBindImageTexture
-    (
-        0, 
-        id_, 
-        0, 
-        GL_FALSE, 
-        0, 
-        GL_READ_WRITE, 
-        OpenGLInternalFormat(internalFormat_)
-    );
+    if (imageUnit_ == -1)
+        return;
+    unbindImageUnit(imageUnit_);
+    imageUnit_ = -1;
 }
 
 #define READ_DATA(id, dataType, glDataType)                                 \
@@ -533,6 +548,7 @@ void OpenGLAnimatedTextureBuffer2D::bind(uint32_t unit)
     if (frame_ == nullptr)
         return;
     frame_->bind(unit);
+    textureUnit_ = unit;
 }
 
 void OpenGLAnimatedTextureBuffer2D::bindImage
@@ -546,37 +562,27 @@ void OpenGLAnimatedTextureBuffer2D::bindImage
     if (frame_ == nullptr)
         return;
     frame_->bindImage(unit, level, mode);
+    imageUnit_ = unit;
 }
 
 void OpenGLAnimatedTextureBuffer2D::unbind()
 {
-    if (frame_ == nullptr)
+    // Not via frame_, as the frames of this animation might be other
+    // TextureBuffer2Ds, which might have been deleted before this animation
+    if (textureUnit_ == -1)
         return;
-    // This might fail if the frames of this animation consist of other 
-    // TextureBuffer2Ds, as those might get deleted before this animation does.
-    // Unfortunately (and also due to my unwillingless to use smart ptrs), there
-    // is no way around this for now, but whatever
-    try
-    {
-        frame_->unbind();
-    }
-    catch(...)
-    {
-    }
+    glActiveTexture(GL_TEXTURE0+textureUnit_);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    textureUnit_ = -1;
 }
 
 void OpenGLAnimatedTextureBuffer2D::unbindImage()
 {
-    glBindImageTexture
-    (
-        0, 
-        id_, 
-        0, 
-        GL_FALSE, 
-        0, 
-        GL_READ_WRITE, 
-        OpenGLInternalFormat(internalFormat_)
-    );
+    // Not via frame_, which might have been deleted already (see unbind)
+    if (imageUnit_ == -1)
+        return;
+    unbindImageUnit(imageUnit_);
+    imageUnit_ = -1;
 }
 
 void OpenGLAnimatedTextureBuffer2D::readData(unsigned char*& data, bool allocate)
@@ -728,6 +734,7 @@ void OpenGLCubeMapBuffer::bind(uint32_t unit)
 {
     glActiveTexture(GL_TEXTURE0+unit);
     glBindTexture(GL_TEXTURE_CUBE_MAP, id_);
+    textureUnit_ = unit;
 }
 
 void OpenGLCubeMapBuffer::bindImage
@@ -747,25 +754,24 @@ void OpenGLCubeMapBuffer::bindImage
         OpenGLImageBindMode(mode), 
         OpenGLInternalFormat(internalFormat_)
     );
+    imageUnit_ = unit;
 }
 
 void OpenGLCubeMapBuffer::unbind()
 {
+    if (textureUnit_ == -1)
+        return;
+    glActiveTexture(GL_TEXTURE0+textureUnit_);
     glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    textureUnit_ = -1;
 }
 
 void OpenGLCubeMapBuffer::unbindImage()
 {
-    glBindImageTexture
-    (
-        0, 
-        id_, 
-        0, 
-        GL_FALSE, 
-        0, 
-        GL_READ_WRITE, 
-        OpenGLInternalFormat(internalFormat_)
-    );
+    if (imageUnit_ == -1)
+        return;
+    unbindImageUnit(imageUnit_);
+    imageUnit_ = -1;
 }
 
 void OpenGLCubeMapBuffer::setWrapMode
@@ -1090,6 +1096,7 @@ void OpenGLTextureBuffer3D::bind(uint32_t unit)
 {
     glActiveTexture(GL_TEXTURE0+unit);
     glBindTexture(GL_TEXTURE_3D, id_);
+    textureUnit_ = unit;
 }
 
 void OpenGLTextureBuffer3D::bindImage
@@ -1109,25 +1116,24 @@ void OpenGLTextureBuffer3D::bindImage
         OpenGLImageBindMode(mode), 
         OpenGLInternalFormat(internalFormat_)
     );
+    imageUnit_ = unit;
 }
 
 void OpenGLTextureBuffer3D::unbind()
 {
+    if (textureUnit_ == -1)
+        return;
+    glActiveTexture(GL_TEXTURE0+textureUnit_);
     glBindTexture(GL_TEXTURE_3D, 0);
+    textureUnit_ = -1;
 }
 
 void OpenGLTextureBuffer3D::unbindImage()
 {
-    glBindImageTexture
-    (
-        0, 
-        id_, 
-        0, 
-        GL_TRUE, // Layered 
-        0, 
-        GL_READ_WRITE, 
-        OpenGLInternalFormat(internalFormat_)
-    );
+    if (imageUnit_ == -1)
+        return;
+    unbindImageUnit(imageUnit_);
+    imageUnit_ = -1;
 }
 
 #define READ_DATA_3D(id, dataType, glDataType)                              \
@@ -1779,7 +1785,9 @@ OpenGLVertexBuffer::OpenGLVertexBuffer(float* vertices, uint32_t size)
 
 OpenGLVertexBuffer::~OpenGLVertexBuffer()
 {
-    for (VertexArray* va : vertexArrays_)
+    // On a copy, as unbindVertexBuffer erases from vertexArrays_
+    auto vertexArrays = vertexArrays_;
+    for (VertexArray* va : vertexArrays)
     {
         va->unbindVertexBuffer(this);
     }
@@ -1862,7 +1870,9 @@ OpenGLIndexBuffer::OpenGLIndexBuffer(uint32_t* indices, uint32_t size)
 
 OpenGLIndexBuffer::~OpenGLIndexBuffer()
 {
-    for (VertexArray* va : vertexArrays_)
+    // On a copy, as unbindIndexBuffer erases from vertexArrays_
+    auto vertexArrays = vertexArrays_;
+    for (VertexArray* va : vertexArrays)
     {
         va->unbindIndexBuffer();
     }
@@ -1892,16 +1902,27 @@ void OpenGLIndexBuffer::updateIndices(uint32_t* indices, uint32_t size)
 OpenGLVertexArray::OpenGLVertexArray()
 {
     glBindVertexArray(0);
+    activeOne_ = nullptr; // As no vertex array is bound now
     glGenVertexArrays(1, &id_);
 }
 
 OpenGLVertexArray::~OpenGLVertexArray()
 {
-    for (auto& v : vertexBuffers_)
+    // On a copy, as unbindVertexBuffer erases from vertexBuffers_
+    auto vertexBuffers = vertexBuffers_;
+    for (auto* v : vertexBuffers)
     {
         unbindVertexBuffer(v);
     }
     unbindIndexBuffer();
+    // Both unbind calls above bind this vertex array. Unless reset, a vertex
+    // array later created at the same address would be taken as already
+    // bound, and bind() would then never actually bind it
+    if (activeOne_ == this)
+    {
+        glBindVertexArray(0);
+        activeOne_ = nullptr;
+    }
     glDeleteVertexArrays(1, &id_);
 }
 
