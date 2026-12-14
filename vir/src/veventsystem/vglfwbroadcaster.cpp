@@ -37,6 +37,10 @@ void GLFWBroadcaster::bindToWindow(GLFWwindow* window)
                 glfwGetWindowUserPointer(window)
             );
             int vk = inputKeyCodeGlfwToVir(k);
+            // Keys unknown to GLFW (code -1) would otherwise index key state
+            // arrays (e.g., InputState::keyState_) out of bounds
+            if (vk < 0 || vk >= VIR_N_KEYS)
+                return;
             int mk = inputKeyCodeGlfwToVir(m);
             switch(a)
             {

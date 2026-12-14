@@ -58,7 +58,8 @@ void App::renderWindowPropertiesMenuGui()
             (
                 "##windowVSync", 
                 &renderState.isVSyncEnabled
-            )
+            ) &&
+            !exportState.isActive // Otherwise, applied by endExport
         )
             window->setVSync(renderState.isVSyncEnabled);
 
@@ -285,9 +286,9 @@ void App::renderFontPreferencesMenuGui()
 {
     if (ImGui::BeginMenu("Font"))
     {
-        ImGui::Text("%s", "Scale");
+        ImGui::Text("%s", "Scale            ");
         ImGui::SameLine();
-        ImGui::PushItemWidth(-1);
+        ImGui::PushItemWidth(4.f*ImGui::GetFontSize());
         ImGui::DragFloat
         (
             "##fontScale",
@@ -298,6 +299,25 @@ void App::renderFontPreferencesMenuGui()
             "%.1f"
         );
         ImGui::PopItemWidth();
+        ImGui::Text("%s", "Legacy rendering ");
+        ImGui::SameLine();
+        ImGui::Checkbox
+        (
+            "##fontLegacyRendering",
+            &font_.isLegacyRenderingEnabled
+        );
+        if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+        {
+            ImGui::Text
+            (
+R"(If enabled, text and shapes are rendered as in
+ShaderThing 1.x: text is rasterized at full size and
+scaled down to the UI scale, which looks softer, and
+the edges of shapes such as text selections and cursors
+are not anti-aliased)"
+            );
+            ImGui::EndTooltip();
+        }
         ImGui::Separator();
         if (ImGui::BeginMenu("Load character sets"))
         {
@@ -321,30 +341,31 @@ void App::renderFontPreferencesMenuGui()
             ImGui::Checkbox("##loadGreek", &alwaysBuiltSet);
             ImGui::EndDisabled();
 
+            // Droid Sans Fallback provides both the Japanese and the
+            // simplified Chinese characters. Since ImGui 1.92, glyph ranges are
+            // ignored and any character of a font is loaded on demand, so the
+            // font is merged only once, which loads both character sets
+            auto loadDroidSansFallback = [this]()
+            {
+                auto& io = ImGui::GetIO();
+                io.Fonts->AddFontFromMemoryCompressedTTF
+                (
+                    (void*)ByteData::Font::DroidSansFallbackData,
+                    ByteData::Font::DroidSansFallbackSize,
+                    36.5,
+                    &font_.imFontConfig
+                );
+                font_.isJapaneseLoaded = true;
+                font_.isSimplifiedChineseLoaded = true;
+            };
+
             ImGui::Text("%s", "Japanese         ");
             ImGui::SameLine();
             bool japaneseDisabled = font_.isJapaneseLoaded;
             if (japaneseDisabled)
                 ImGui::BeginDisabled();
             if (ImGui::Checkbox("##loadJapanese", &font_.isJapaneseLoaded))
-                deferredActionBuffer.add
-                (
-                    [this]()
-                    {
-                        auto& io = ImGui::GetIO();
-                        io.Fonts->AddFontFromMemoryCompressedTTF
-                        ( 
-                            (void*)ByteData::Font::DroidSansFallbackData, 
-                            ByteData::Font::DroidSansFallbackSize,
-                            36.5,
-                            &font_.imFontConfig, 
-                            io.Fonts->GetGlyphRangesJapanese()
-                        );
-                        io.Fonts->Build();
-                        vir::ImGuiRenderer::destroyDeviceObjects();
-                        font_.isJapaneseLoaded = true;
-                    }
-                );
+                deferredActionBuffer.add(loadDroidSansFallback);
             if (japaneseDisabled)
                 ImGui::EndDisabled();
 
@@ -361,24 +382,7 @@ void App::renderFontPreferencesMenuGui()
                     &font_.isSimplifiedChineseLoaded
                 )
             )
-                deferredActionBuffer.add
-                (
-                    [this]()
-                    {
-                        auto& io = ImGui::GetIO();
-                        io.Fonts->AddFontFromMemoryCompressedTTF
-                        ( 
-                            (void*)ByteData::Font::DroidSansFallbackData, 
-                            ByteData::Font::DroidSansFallbackSize,
-                            36.5,
-                            &font_.imFontConfig, 
-                            io.Fonts->GetGlyphRangesChineseSimplifiedCommon()
-                        );
-                        io.Fonts->Build();
-                        vir::ImGuiRenderer::destroyDeviceObjects();
-                        font_.isSimplifiedChineseLoaded = true;
-                    }
-                );
+                deferredActionBuffer.add(loadDroidSansFallback);
             if (simplifiedChineseDisabled)
                 ImGui::EndDisabled();
 
@@ -737,7 +741,7 @@ if (ImGui::IsItemHovered() && ImGui::BeginTooltip()){                       \
         ACKNOWLEDGE(
 "GLM - OpenGL mathematics, v0.9.9.8                   ", "[H]", "Header-only")
         ACKNOWLEDGE(
-"Dear ImGui - Immediate mode GUI, v1.91.5-docking     ", "[S]", "Statically linked")
+"Dear ImGui - Immediate mode GUI, v1.93.1-docking     ", "[S]", "Statically linked")
         ACKNOWLEDGE(
 "ImGuiColorTextEdit - ImGui-based text editor (mod.)  ", "[S]", "Statically linked")
         ACKNOWLEDGE(

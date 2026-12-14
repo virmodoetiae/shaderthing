@@ -2,7 +2,7 @@
 
 ShaderThing is Copyright (c) 2026 Stefan Radman (a.k.a., virmodoetiae), and is
 licensed under a zlib-based license, as shown in its 'About ShaderThing' menu
-and in the [LICENSE.md](LICENSE.md) file of its source repository:
+and in the [LICENSE.md](../LICENSE.md) file of its source repository:
 https://github.com/virmodoetiae/shaderthing
 
 The ShaderThing executable contains, in whole or in part, the third-party
@@ -18,7 +18,7 @@ code blocks.
 | 2 | [GLFW - Window & input management, v3.4](#2-glfw---window--input-management-v34) | zlib |
 | 3 | [GLM - OpenGL Mathematics, v0.9.9.8](#3-glm---opengl-mathematics-v0998) | Happy Bunny License or MIT |
 | 4 | [stb - stb_image v2.28, stb_image_write v1.16](#4-stb---stb_image-v228-stb_image_write-v116) | MIT or Public Domain |
-| 5 | [Dear ImGui - Immediate mode GUI, v1.91.5-docking](#5-dear-imgui---immediate-mode-gui-v1915-docking) | MIT |
+| 5 | [Dear ImGui - Immediate mode GUI, v1.93.1-docking](#5-dear-imgui---immediate-mode-gui-v1931-docking) | MIT |
 | 6 | [ImGuiColorTextEdit - ImGui-based text editor (modified)](#6-imguicolortextedit---imgui-based-text-editor-modified) | MIT |
 | 7 | [Portable File Dialogs - Native OS dialogs, v1.00 (modified)](#7-portable-file-dialogs---native-os-dialogs-v100-modified) | WTFPL |
 | 8 | [RapidJSON - JSON parser & generator, v1.1.0](#8-rapidjson---json-parser--generator-v110) | MIT |
@@ -268,14 +268,14 @@ ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 5. Dear ImGui - Immediate mode GUI, v1.91.5-docking
+## 5. Dear ImGui - Immediate mode GUI, v1.93.1-docking
 
 https://github.com/ocornut/imgui
 
 ```text
 The MIT License (MIT)
 
-Copyright (c) 2014-2024 Omar Cornut
+Copyright (c) 2014-2026 Omar Cornut
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -327,7 +327,14 @@ SOFTWARE.
 ### `imgui_impl_opengl3_loader.h`
 
 Generated with gl3w_stripped (https://github.com/dearimgui/gl3w_stripped),
-released into the public domain (The Unlicense). No conditions apply.
+released into the public domain (The Unlicense). It also contains
+declarations from the Khronos OpenGL API registry headers, under the MIT
+license (same terms as the glad source code license in section 1):
+
+```text
+Copyright 2013-2020 The Khronos Group Inc.
+SPDX-License-Identifier: MIT
+```
 
 ## 6. ImGuiColorTextEdit - ImGui-based text editor (modified)
 

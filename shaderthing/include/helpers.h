@@ -96,6 +96,17 @@ void oneLineColorfulText
 // rendered, while the GUI is drawn into it every frame)
 void dimPopupParentWindow(const ImVec4& color = ImVec4(.8f, .8f, .8f, .35f));
 
+// As ImGui::Image, but with the texture sampled according to its own
+// filtering settings, as the ImGui renderer backend otherwise overrides them
+// with its own (linear filtering, no mipmaps) since ImGui 1.92.8
+void imageWithOwnSampling
+(
+    ImTextureID id,
+    const ImVec2& size,
+    const ImVec2& uv0 = ImVec2(0, 0),
+    const ImVec2& uv1 = ImVec2(1, 1)
+);
+
 //float parseComputeArrayExpression(const std::string& expression, float* array);
 
 // Get the format string of a numeric value type such that:

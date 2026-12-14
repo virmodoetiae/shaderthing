@@ -195,7 +195,9 @@ void EventManager::onReceive(vir::Event::KeyPressEvent& event)
         app_.setMouseCaptured(false);
     }
     auto stKeyCode = vir::inputKeyCodeVirToShaderToy(event.keyCode);
-    if (stKeyCode > 256)
+    // Keys with no ShaderToy key code (e.g., Page Up, Home, or the key next to
+    // the left Shift on non-US keyboards) are mapped to -1
+    if (stKeyCode < 0 || stKeyCode > 255)
         return;
     auto& su = *(app_.sharedUniforms);
     auto& data(su.iKeyboard[stKeyCode]);
@@ -216,7 +218,9 @@ void EventManager::onReceive(vir::Event::KeyPressEvent& event)
 void EventManager::onReceive(vir::Event::KeyReleaseEvent& event)
 {
     auto stKeyCode = vir::inputKeyCodeVirToShaderToy(event.keyCode);
-    if (stKeyCode > 256)
+    // Keys with no ShaderToy key code (e.g., Page Up, Home, or the key next to
+    // the left Shift on non-US keyboards) are mapped to -1
+    if (stKeyCode < 0 || stKeyCode > 255)
         return;
     auto& su = *(app_.sharedUniforms);
     auto& data(su.iKeyboard[stKeyCode]);

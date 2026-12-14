@@ -31,21 +31,9 @@
 namespace ShaderThing
 {
 
-/*
-╔════════════════════════════╗
-║                            ║
-║   █████╗ ██████╗ ██████╗   ║
-║  ██╔══██╗██╔══██╗██╔══██╗  ║
-║  ███████║██████╔╝██████╔╝  ║
-║  ██╔══██║██╔═══╝ ██╔═══╝   ║
-║  ██║  ██║██║     ██║       ║
-║  ╚═╝  ╚═╝╚═╝     ╚═╝       ║
-║                            ║
-╚════════════════════════════╝
-*/
-
 void App::renderControlPanelGui()
 {
+    updateLegacyRendering();
     vir::ImGuiRenderer::newFrame();
     
     ImGui::SetNextWindowSize(ImVec2(768, 768), ImGuiCond_FirstUseEver);

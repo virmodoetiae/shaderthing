@@ -1515,7 +1515,7 @@ void TextEditor::renderGui
     if (handleKeyboardInputs_)
     {
         handleKeyboardInputs();
-        ImGui::PushAllowKeyboardFocus(true);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, false);
     }
 
     if (handleMouseInputs_)
@@ -1525,7 +1525,7 @@ void TextEditor::renderGui
     renderGui();
 
     if (handleKeyboardInputs_)
-        ImGui::PopAllowKeyboardFocus();
+        ImGui::PopItemFlag();
 
     if (!ignoreImGuiChild_)
         ImGui::EndChild();

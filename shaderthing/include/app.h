@@ -35,6 +35,7 @@ struct Font
     ImFontConfig imFontConfig              = {}; 
     bool         isJapaneseLoaded          = false;
     bool         isSimplifiedChineseLoaded = false;
+    bool         isLegacyRenderingEnabled  = true;
 };
 
 //----------------------------------------------------------------------------//
@@ -121,7 +122,6 @@ struct ExportState
     {
         std::string outputFilepathExtended;
         bool        outputResolutionChanged      = false;
-        bool        wasVSyncEnabledBeforeExport; 
         float       originalTime;
         glm::vec2   originalResolution;
     };
@@ -180,6 +180,10 @@ public:
     // Logic -------------------------------------------------------------------
 
     void initialize();
+
+    // Applies the 'Legacy rendering' font preference at the current UI scale.
+    // To be called between frames
+    void updateLegacyRendering();
 
     void createNewLayer(bool compileShader=true);
 

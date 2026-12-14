@@ -902,7 +902,7 @@ bool AnimatedTexture2DResource::renderEditorButtonGui
         (
             egd.orderedUnmanagedFrameNames[i].c_str(),
             false,
-            ImGuiSelectableFlags_DontClosePopups
+            ImGuiSelectableFlags_NoAutoClosePopups
         );
         if (ImGui::IsItemActive())
         {

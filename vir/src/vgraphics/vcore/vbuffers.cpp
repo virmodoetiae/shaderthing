@@ -1875,18 +1875,37 @@ bool DynamicUniformBuffer::markUniformForSubmission
     if (it == uniformWrappersMap_.end())
         return false;
     auto* uw = it->second;
-    if (!uw->markedForSubmission)
+    bool isArray = uw->uniform.valid() && uniform->isValueArray();
+    if (isArray)
     {
-        nUniformsMarkedForSubmission_++;
-        uw->markedForSubmission = true;
-        if (uw->uniform.valid() && uniform->isValueArray())
-        {
-            uw->arraySubmissionIndexStart = indexStart;
-            uw->arraySubmissionIndexEnd = std::max(indexEnd, indexStart);
-        }
-        return true;
+        // Elements out of range, if any, are not submitted
+        uint32_t indexLast = uniform->valueArraySize()-1u;
+        if (indexStart > indexLast)
+            return false;
+        indexEnd = std::min(std::max(indexEnd, indexStart), indexLast);
     }
-    return false;
+    if (uw->markedForSubmission)
+    {
+        // If already marked, e.g., for another range of the same array, the
+        // range is widened to include both, as the latter would otherwise not
+        // be submitted
+        if (isArray)
+        {
+            uw->arraySubmissionIndexStart =
+                std::min(uw->arraySubmissionIndexStart, indexStart);
+            uw->arraySubmissionIndexEnd =
+                std::max(uw->arraySubmissionIndexEnd, indexEnd);
+        }
+        return false;
+    }
+    nUniformsMarkedForSubmission_++;
+    uw->markedForSubmission = true;
+    if (isArray)
+    {
+        uw->arraySubmissionIndexStart = indexStart;
+        uw->arraySubmissionIndexEnd = indexEnd;
+    }
+    return true;
 }
 
 bool DynamicUniformBuffer::markUniformForSubmission
@@ -1938,13 +1957,13 @@ bool DynamicUniformBuffer::markContiguousUniformsForSubmission
     auto uw = uw0;
     while (uw != uw1->next)
     {
-        if (uw->markedForSubmission)
+        // Arrays already marked for a partial range are widened to their full
+        // range as well
+        if (!uw->markedForSubmission)
         {
-            uw = uw->next;
-            continue;
+            nUniformsMarkedForSubmission_++;
+            uw->markedForSubmission = true;
         }
-        nUniformsMarkedForSubmission_++;
-        uw->markedForSubmission = true;
         if (uw->uniform.valid() && uw->uniform->isValueArray())
         {
             uw->arraySubmissionIndexStart = 0;

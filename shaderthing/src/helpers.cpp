@@ -359,7 +359,16 @@ void dimPopupParentWindow(const ImVec4& color)
     // be appended to the popup's decorations. Hence, a new command is forced
     if (drawList->CmdBuffer.back().ElemCount != 0)
         drawList->AddDrawCmd();
-    drawList->AddRectFilled(rect.Min, rect.Max, col);
+    // Legacy stroke, as otherwise, since ImGui 1.93, a rect with non-integer
+    // coordinates is drawn anti-aliased, with more than the 6 indices below
+    drawList->AddRectFilled
+    (
+        rect.Min,
+        rect.Max,
+        col,
+        0.f,
+        ImDrawFlags_StrokeLegacy
+    );
     ImDrawCmd cmd = drawList->CmdBuffer.back();
     IM_ASSERT(cmd.ElemCount == 6);
     drawList->CmdBuffer.pop_back();
@@ -368,6 +377,37 @@ void dimPopupParentWindow(const ImVec4& color)
     // correct if any further primitives were appended to the same command
     drawList->AddDrawCmd();
     drawList->PopClipRect();
+}
+
+//----------------------------------------------------------------------------//
+
+void imageWithOwnSampling
+(
+    ImTextureID id,
+    const ImVec2& size,
+    const ImVec2& uv0,
+    const ImVec2& uv1
+)
+{
+    const ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+    // Only provided by some renderer backends (e.g., OpenGL)
+    bool ownSampling = platformIO.DrawCallback_SetSamplerFromTex != nullptr;
+    // The callbacks are added to the draw list of the current window, i.e.,
+    // that of the image
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    if (ownSampling)
+        drawList->AddCallback
+        (
+            platformIO.DrawCallback_SetSamplerFromTex,
+            nullptr
+        );
+    ImGui::Image(id, size, uv0, uv1);
+    if (ownSampling)
+        drawList->AddCallback
+        (
+            platformIO.DrawCallback_ResetRenderState,
+            nullptr
+        );
 }
 
 //----------------------------------------------------------------------------//

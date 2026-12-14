@@ -42,6 +42,7 @@ bool App::saveTo
     // (i.e., v.0/1.x.x) ShaderThing to maintain compatibility
 
     io.write("UIScale", *font_.scale);
+    io.write("legacyRenderingEnabled", font_.isLegacyRenderingEnabled);
     io.write("autoSaveEnabled", project_.isAutoSaveEnabled);
     io.write("autoSaveInterval", project_.autoSaveInterval);
     io.write("vSyncEnabled", renderState.isVSyncEnabled);
@@ -177,6 +178,8 @@ bool App::loadFrom
     project_ = {};
 
     *font_.scale = project.read<float>("UIScale");
+    font_.isLegacyRenderingEnabled =
+        project.readOrDefault<bool>("legacyRenderingEnabled", true);
     project_.isAutoSaveEnabled = project.readOrDefault<bool>
     (
         "autoSaveEnabled", 

@@ -13,6 +13,7 @@
 
 */
 
+#include "thirdparty/imgui/imgui_internal.h"
 #include "thirdparty/stb/stb_image_write.h"
 
 #include "vir/include/vir.h"
@@ -83,6 +84,7 @@ void App::initialize()
     // Window setup
     auto window = vir::Window::instance();
     window->setSize(512, 512);
+    window->setVSync(renderState.isVSyncEnabled);
     if (firstTime)
     {
         // Set window icon
@@ -104,6 +106,24 @@ void App::initialize()
         io.IniFilename = NULL;
         io.ConfigDockingTransparentPayload = true;
     }
+    // Colors of ImGui's Dark style (as set by vir) prior to its refresh in
+    // ImGui 1.93, which lowered its contrast (e.g., the comments of the text
+    // editor, whose background is partially transparent, were hard to read)
+    auto& colors = ImGui::GetStyle().Colors;
+    colors[ImGuiCol_TextDisabled]       = ImVec4(0.50f, 0.50f, 0.50f, 1.00f);
+    ImVec4& windowBg = colors[ImGuiCol_WindowBg];
+    windowBg = ImVec4(0.06f, 0.06f, 0.06f, windowBg.w); // Alpha as set by vir
+    colors[ImGuiCol_ChildBg]            = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_PopupBg]            = ImVec4(0.08f, 0.08f, 0.08f, 0.94f);
+    colors[ImGuiCol_FrameBg]            = ImVec4(0.16f, 0.29f, 0.48f, 0.54f);
+    colors[ImGuiCol_FrameBgHovered]     = ImVec4(0.26f, 0.59f, 0.98f, 0.40f);
+    colors[ImGuiCol_FrameBgActive]      = ImVec4(0.26f, 0.59f, 0.98f, 0.67f);
+    colors[ImGuiCol_TableHeaderBg]      = ImVec4(0.19f, 0.19f, 0.20f, 1.00f);
+    colors[ImGuiCol_TableBorderStrong]  = ImVec4(0.31f, 0.31f, 0.35f, 1.00f);
+    colors[ImGuiCol_TableBorderLight]   = ImVec4(0.23f, 0.23f, 0.25f, 1.00f);
+    colors[ImGuiCol_DockingEmptyBg]     = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
+    // Added in ImGui 1.93: checked checkboxes previously used FrameBg
+    colors[ImGuiCol_CheckboxSelectedBg] = colors[ImGuiCol_FrameBg];
     // Custom tab bar color styling
     auto scaleColor = [](unsigned int cid, float s)
     {
@@ -114,9 +134,14 @@ void App::initialize()
         c.z*=s;
         c.w*=s;
     };
-    scaleColor(ImGuiCol_Tab, .8);
-    scaleColor(ImGuiCol_TabActive, 1.05);
-    scaleColor(ImGuiCol_TabHovered, 1.05);
+    // Once only, as the scaling would otherwise accumulate every time a new
+    // project is started
+    if (firstTime)
+    {
+        scaleColor(ImGuiCol_Tab, .8);
+        scaleColor(ImGuiCol_TabSelected, 1.05);
+        scaleColor(ImGuiCol_TabHovered, 1.05);
+    }
     // ImGui's own modal dimming is disabled, as it is applied to all viewports,
     // including the main window, where it would accumulate when tiled
     // rendering is enabled. Modals dim their parent windows only instead, via
@@ -136,14 +161,30 @@ void App::initialize()
     // selected fonts at hand
     if (firstTime)
     {
+        // Glyph ranges are ignored by renderer backends with dynamic font
+        // atlases (e.g., OpenGL3) since ImGui 1.92, as they load any glyph of a
+        // font on demand. Hence, the Cyrillic and Greek characters and the
+        // additional symbols (less/greater than or equal to), which are
+        // rasterized with a larger RasterizerMultiply, are excluded from the
+        // main font, so as to be provided by its merged copy instead
+        static const ImWchar mergedCopyRanges[] =
+        {
+            0x0370, 0x03FF, // Greek and Coptic
+            0x0400, 0x052F, // Cyrillic, Cyrillic Supplement
+            0x2264, 0x2265, // Less/greater than or equal to
+            0x2DE0, 0x2DFF, // Cyrillic Extended-A
+            0xA640, 0xA69F, // Cyrillic Extended-B
+            0
+        };
+        font.imFontConfig.GlyphExcludeRanges = mergedCopyRanges;
         font.imFont = io.Fonts->AddFontFromMemoryCompressedTTF
         (
             (void*)ByteData::Font::CousineRegularData,
             ByteData::Font::CousineRegularSize, 
             baseFontSize,
-            &font.imFontConfig,
-            io.Fonts->GetGlyphRangesDefault()
+            &font.imFontConfig
         );
+        font.imFontConfig.GlyphExcludeRanges = nullptr;
         font.imFontConfig.MergeMode = true;
         font.imFontConfig.RasterizerMultiply = 1.25;
         io.Fonts->AddFontFromMemoryCompressedTTF
@@ -151,31 +192,11 @@ void App::initialize()
             (void*)ByteData::Font::CousineRegularData, 
             ByteData::Font::CousineRegularSize,
             baseFontSize,
-            &font.imFontConfig,
-            io.Fonts->GetGlyphRangesCyrillic()
-        );
-        io.Fonts->AddFontFromMemoryCompressedTTF
-        (
-            (void*)ByteData::Font::CousineRegularData, 
-            ByteData::Font::CousineRegularSize,
-            baseFontSize,
-            &font.imFontConfig,
-            io.Fonts->GetGlyphRangesGreek()
-        );
-        // Additional symbols (less/greater than or equal to)
-        static const ImWchar symbolRanges[] = {0x2264, 0x2265, 0};
-        io.Fonts->AddFontFromMemoryCompressedTTF
-        (
-            (void*)ByteData::Font::CousineRegularData, 
-            ByteData::Font::CousineRegularSize,
-            baseFontSize,
-            &font.imFontConfig,
-            symbolRanges
+            &font.imFontConfig
         );
 
         // Font icons from FontAwesome5 (free)
         float iconFontSize = baseFontSize*2.f/3.f;
-        static const ImWchar iconRanges[] = {ICON_MIN_FA, ICON_MAX_16_FA, 0};
         ImFontConfig iconConfig; 
         iconConfig.MergeMode = true; 
         iconConfig.PixelSnapH = true; 
@@ -185,13 +206,13 @@ void App::initialize()
             (void*)ByteData::Font::FontAwesome5FreeSolid900Data, 
             ByteData::Font::FontAwesome5FreeSolid900Size, 
             iconFontSize,
-            &iconConfig, 
-            iconRanges
+            &iconConfig
         );
-        io.Fonts->Build();
     }
-    font.imFont->Scale = 0.6;
-    font.scale = &font.imFont->Scale;
+    // UI scale (ImFont::Scale is obsolete since ImGui 1.92)
+    ImGui::GetStyle().FontScaleMain = 0.6f;
+    font.scale = &ImGui::GetStyle().FontScaleMain;
+    font.isLegacyRenderingEnabled = true;
 
     //
     exportState.gifEncoder = vir::makeUnique<vir::GifEncoder>();
@@ -209,6 +230,39 @@ void App::initialize()
     if (firstTime)
         firstTime = false;
 };
+
+//----------------------------------------------------------------------------//
+
+void App::updateLegacyRendering()
+{
+    // Since ImGui 1.93, shapes (e.g., text selections and cursors) are drawn
+    // anti-aliased if their coordinates are not integers, and lines, circles,
+    // etc. are positioned slightly differently. ImGui provides a global option
+    // to draw them as before
+    bool isLegacy = font_.isLegacyRenderingEnabled;
+    ImGui::GetIO().ConfigDebugDrawListDefaultsToStrokeLegacy = isLegacy;
+
+    // Since ImGui 1.92, text is rasterized at the size it is displayed at,
+    // whereas it used to be rasterized at the base font size and scaled down
+    // to the UI scale when drawn, as in ShaderThing 1.x, which looks softer.
+    // The latter is emulated by rasterizing at a density that offsets the UI
+    // scale
+    ImFont* imFont = font_.imFont;
+    float baseSize = imFont->LegacySize;
+    float size = ImMax(IM_ROUND(baseSize*(*font_.scale)), 1.f);
+    float density = isLegacy ? baseSize/size : 1.f;
+    bool isDensityChanged = false;
+    for (ImFontConfig* source : imFont->Sources)
+    {
+        if (source->RasterizerDensity == density)
+            continue;
+        source->RasterizerDensity = density;
+        isDensityChanged = true;
+    }
+    // Discard all glyphs rasterized at the previous density
+    if (isDensityChanged)
+        ImFontAtlasFontDiscardBakes(ImGui::GetIO().Fonts, imFont, 0);
+}
 
 //----------------------------------------------------------------------------//
 
@@ -487,7 +541,7 @@ void App::beginExport()
     es.framebufferData = 
         new unsigned char[es.framebuffer->colorBufferDataSize()];
 
-    es.cache.wasVSyncEnabledBeforeExport = vir::Window::instance()->VSync();
+    // Restored by endExport as per renderState.isVSyncEnabled
     vir::Window::instance()->setVSync(false);
 
     // From legacy sharedUniforms.prepareForExport(...)
@@ -665,7 +719,7 @@ void App::endExport()
         if (es.gifEncoder->isFileOpen())
             es.gifEncoder->closeFile();
         
-        vir::Window::instance()->setVSync(es.cache.wasVSyncEnabledBeforeExport);
+        vir::Window::instance()->setVSync(renderState.isVSyncEnabled);
         if (es.resetFrameCounterAfterExport)
             renderState.frameIndex = 0;
         sharedUniforms->iTime = es.cache.originalTime;

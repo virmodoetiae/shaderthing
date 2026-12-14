@@ -254,10 +254,22 @@ affect any cubemaps or animations using this texture)");
         }
         float startx = ImGui::GetCursorPosX();
         ImGui::SetCursorPosX(startx + offset);
-        ImGui::Image((ImTextureID)(nativeId), previewSize, {0,1}, {1,0});
+        Helpers::imageWithOwnSampling
+        (
+            (ImTextureID)(nativeId),
+            previewSize,
+            {0,1},
+            {1,0}
+        );
         if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
         {
-            ImGui::Image((ImTextureID)(nativeId), hoverSize, {0,1}, {1,0});
+            Helpers::imageWithOwnSampling
+            (
+                (ImTextureID)(nativeId),
+                hoverSize,
+                {0,1},
+                {1,0}
+            );
             ImGui::EndTooltip();
         }
     };
