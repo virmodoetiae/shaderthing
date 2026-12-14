@@ -151,16 +151,18 @@ void App::initialize()
     // Font setup
     auto& font = font_;
     float baseFontSize = 26.f;
-    font.imFontConfig.PixelSnapH = true;
-    font.imFontConfig.OversampleV = 3.0;
-    font.imFontConfig.OversampleH = 3.0;
-    font.imFontConfig.RasterizerMultiply = 1.0;
     // The 26-36.5 ratio between Western writing systems' characters and
     // Asian logograms/characters is set so that the latter are (almost)
     // exactly twice as wide as the former, for readability, valid for the
     // selected fonts at hand
     if (firstTime)
     {
+        // Set once only, as the fonts merged later on (Japanese, Chinese) use
+        // this same config, as left by the merged copy of the main font below
+        font.imFontConfig.PixelSnapH = true;
+        font.imFontConfig.OversampleV = 3.0;
+        font.imFontConfig.OversampleH = 3.0;
+        font.imFontConfig.RasterizerMultiply = 1.0;
         // Glyph ranges are ignored by renderer backends with dynamic font
         // atlases (e.g., OpenGL3) since ImGui 1.92, as they load any glyph of a
         // font on demand. Hence, the Cyrillic and Greek characters and the
