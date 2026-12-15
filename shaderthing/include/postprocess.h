@@ -110,7 +110,9 @@ protected:
         nullptr,                      // paletteData
         true,                         // reseedPalette
         true,                         // recalculatePalette
-        .707f,                        // relTol
+        .01f,                         // relTol (fidelity .5, see GUI)
+        32,                           // maxIterations
+        .0f,                          // uRelax
         Settings::DitherMode::None,
         .25f,                         // ditherThreshold
         Settings::IndexMode::Default,

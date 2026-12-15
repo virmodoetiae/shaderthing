@@ -4,6 +4,7 @@
 #include "vgraphics/vpostprocess/vquantizer.h"
 #include "vgraphics/vcore/vopengl/vopenglcomputeshader.h"
 #include <unordered_map>
+#include <vector>
 
 namespace vir
 {
@@ -48,6 +49,10 @@ protected:
     //
     //bool firstWaitSyncCall_;
     //GLsync dataSync_;
+
+    // Cache of previous palette, only used when settings_.uRelax > 0, empty
+    // otherwise. Stored as floats so that small steps are not lost to rounding
+    std::vector<float> oldPaletteData_;
 
     // Persistently GPU-to-CPU mapped palette data and indices data
     void* mappedPaletteData_;

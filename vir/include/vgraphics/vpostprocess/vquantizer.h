@@ -64,6 +64,15 @@ struct Settings
     // given the seed palette determined by the reseed/recalculation steps
     float relTol=1e-2;
 
+    // Maximum number of KMeans iterations (i.e., palette updates) per call of
+    // the quantize function, regardless of relTol. Set to 0 for no limit
+    unsigned int maxIterations=0;
+
+    // When calling the quantizer after it was called once (and a palette is
+    // already determined), the new palette will be under-relaxed using the
+    // old palette by this specified amount
+    float uRelax = 0;
+
     // Selected ordered dithering mode
     DitherMode ditherMode=DitherMode::None;
 

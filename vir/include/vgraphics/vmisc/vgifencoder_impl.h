@@ -15,6 +15,7 @@ void GifEncoder::cumulatePaletteForAveraging(FrameType* frame)
     quantizerOptions.recalculatePalette = true;
     quantizerOptions.regenerateMipmap = false;
     quantizerOptions.relTol = 0.0f;
+    quantizerOptions.uRelax = 0.0f;
     quantizerOptions.reseedPalette = firstCumulation_;
     quantizer_->quantize
     (
@@ -57,6 +58,7 @@ void GifEncoder::encodeFrame(FrameType* frame, const EncodingOptions& options)
         paletteMode_ == PaletteMode::Dynamic || 
         (firstFrame_ && paletteMode_ == PaletteMode::StaticFirstFrame);
     quantizerOptions.relTol = 0.0f;
+    quantizerOptions.uRelax = 0.0f;
     quantizerOptions.alphaCutoff = options.alphaCutoff;
     quantizerOptions.regenerateMipmap = true;
     quantizerOptions.fastKMeans = true;

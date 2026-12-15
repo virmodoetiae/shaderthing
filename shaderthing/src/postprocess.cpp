@@ -485,6 +485,8 @@ UPtr<QuantizationPostProcess> QuantizationPostProcess::loadFrom
         (vir::Quantizer::Settings::DitherMode)io.read<int>("ditherMode");
     postProcess->settings_.ditherThreshold = io.read<float>("ditherThreshold");
     postProcess->settings_.relTol = io.read<float>("quantizationTolerance");
+    postProcess->settings_.uRelax =
+        io.readOrDefault<float>("paletteURelax", 0.f);
     postProcess->settings_.alphaCutoff = 
         io.read<int>("transparencyCutoffThreshold");
     postProcess->settings_.recalculatePalette = io.read<bool>("dynamicPalette");
@@ -512,6 +514,7 @@ void QuantizationPostProcess::saveTo(ObjectIO& io) const
     io.write("ditherMode", (int)settings_.ditherMode);
     io.write("ditherThreshold", settings_.ditherThreshold);
     io.write("quantizationTolerance", settings_.relTol);
+    io.write("paletteURelax", settings_.uRelax);
     io.write("transparencyCutoffThreshold", settings_.alphaCutoff);
     io.write("dynamicPalette", settings_.recalculatePalette);
     if (currentPalette_.data != nullptr)

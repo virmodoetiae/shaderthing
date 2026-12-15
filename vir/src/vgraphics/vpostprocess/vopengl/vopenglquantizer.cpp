@@ -200,7 +200,9 @@ layout(rgba32f, binding=4) uniform image2D outputImage;
 layout(r32ui, binding=1) uniform uimage2D paletteData;
 layout(r8ui, binding=2) uniform uimage2D indexedImage;
 layout(rgba32f, binding=3) uniform image2D oldQuantizedImage;
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+// Palette colors, loaded once per work group
+shared ivec3 palette[256];
 const float ditherMask2x2[4] = float[4]
 (
     0.0 /4.0-3.0/8.0,
@@ -242,6 +244,17 @@ vec4 to32f(uvec4 v)
 void main() 
 { 
     ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    for (uint i=gl_LocalInvocationIndex; i<uint(paletteSize); i+=256u)
+        palette[i] = ivec3
+        (
+            imageLoad(paletteData, ivec2(3*i,   0)).r,
+            imageLoad(paletteData, ivec2(3*i+1, 0)).r,
+            imageLoad(paletteData, ivec2(3*i+2, 0)).r
+        );
+    memoryBarrierShared();
+    barrier();
+    if (any(greaterThanEqual(gid, imageSize(inputImage))))
+        return;
     uvec4 img = to8ui(imageLoad(inputImage, gid));
     switch (ditherLevel)
     {
@@ -267,9 +280,7 @@ void main()
     for (int i=0; i<paletteSize; i++)
     {
         ivec3 d = ivec3(img);
-        d.x -= int(imageLoad(paletteData, ivec2(i*3,   0)).r);
-        d.y -= int(imageLoad(paletteData, ivec2(i*3+1, 0)).r);
-        d.z -= int(imageLoad(paletteData, ivec2(i*3+2, 0)).r);
+        d -= palette[i];
         int d2 = d.x*d.x + d.y*d.y + d.z*d.z;
         if (d2 < d2m)
         {
@@ -277,9 +288,9 @@ void main()
             index = i;
         }
     }
-    uint r = imageLoad(paletteData, ivec2(index*3,   0)).r;
-    uint g = imageLoad(paletteData, ivec2(index*3+1, 0)).r;
-    uint b = imageLoad(paletteData, ivec2(index*3+2, 0)).r;
+    uint r = uint(palette[index].r);
+    uint g = uint(palette[index].g);
+    uint b = uint(palette[index].b);
     uint a = (alphaCutoff != -1) ? ((img.a >= alphaCutoff ? 255 : 0)) : img.a;
     uvec4 newColor = uvec4(r,g,b,a);
     if (indexMode == 1 && a == 0)
@@ -474,7 +485,9 @@ layout(rgba8ui, binding=4) uniform uimage2D outputImage;
 layout(r32ui, binding=1) uniform uimage2D paletteData;
 layout(r8ui, binding=2) uniform uimage2D indexedImage;
 layout(rgba8ui, binding=3) uniform uimage2D oldQuantizedImage;
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+// Palette colors, loaded once per work group
+shared ivec3 palette[256];
 
 const float ditherMask2x2[4] = float[4]
 (
@@ -510,6 +523,17 @@ const float ditherMask4x4[16] = float[16]
 void main() 
 { 
     ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    for (uint i=gl_LocalInvocationIndex; i<uint(paletteSize); i+=256u)
+        palette[i] = ivec3
+        (
+            imageLoad(paletteData, ivec2(3*i,   0)).r,
+            imageLoad(paletteData, ivec2(3*i+1, 0)).r,
+            imageLoad(paletteData, ivec2(3*i+2, 0)).r
+        );
+    memoryBarrierShared();
+    barrier();
+    if (any(greaterThanEqual(gid, imageSize(inputImage))))
+        return;
     uvec4 img = uvec4(imageLoad(inputImage, gid));
     switch (ditherLevel)
     {
@@ -535,9 +559,7 @@ void main()
     for (int i=0; i<paletteSize; i++)
     {
         ivec3 d = ivec3(img);
-        d.x -= int(imageLoad(paletteData, ivec2(i*3,   0)).r);
-        d.y -= int(imageLoad(paletteData, ivec2(i*3+1, 0)).r);
-        d.z -= int(imageLoad(paletteData, ivec2(i*3+2, 0)).r);
+        d -= palette[i];
         int d2 = d.x*d.x + d.y*d.y + d.z*d.z;
         if (d2 < d2m)
         {
@@ -545,9 +567,9 @@ void main()
             index = i;
         }
     }
-    uint r = imageLoad(paletteData, ivec2(index*3,   0)).r;
-    uint g = imageLoad(paletteData, ivec2(index*3+1, 0)).r;
-    uint b = imageLoad(paletteData, ivec2(index*3+2, 0)).r;
+    uint r = uint(palette[index].r);
+    uint g = uint(palette[index].g);
+    uint b = uint(palette[index].b);
     uint a = (alphaCutoff != -1) ? ((img.a >= alphaCutoff ? 255 : 0)) : img.a;
     uvec4 newColor = uvec4(r,g,b,a);
     if (indexMode == 1 && a == 0)
@@ -655,7 +677,7 @@ void OpenGLQuantizer::quantizeOpenGLTexture
             paletteSizeChanged ||
             settings_.recalculatePalette ||
             internalFormatChanged
-        ) && width*height > 2500
+        ) && width*height > 2304
     )
     {
         // Determine on which mipmap level the k-means should run
@@ -727,24 +749,32 @@ void OpenGLQuantizer::quantizeOpenGLTexture
     //
     uint32_t oldQuantizedInputUnit = textureUnit++;
     
-    // Atomic error counter (via SSBO)
+    // Atomic error counter (via SSBO). As the compute shaders are shared by
+    // all quantizers, the buffer and the shader storage blocks are bound to
+    // the binding point of this quantizer on every call. If requested, and if
+    // another buffer has taken said binding point, a free one is found first
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, clusteringError_);
     if (settings.ensureFreeSSBOBinding)
     {
-        GLuint binding = findFreeSSBOBindingPoint();
-        if (binding != ssboBindingPoint_)
-        {
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, ssboBindingPoint_, 
-                clusteringError_);
-            const char* ssboName = "ssbo";
-            findMaxSqrDistCol->bindShaderStorageBlock(ssboName, 
-                ssboBindingPoint_);
-            buildClustersFromPalette->bindShaderStorageBlock(ssboName, 
-                ssboBindingPoint_);
-            updatePaletteFromClusters->bindShaderStorageBlock(ssboName, 
-                ssboBindingPoint_);
-        }
+        GLint boundBuffer = 0;
+        glGetIntegeri_v
+        (
+            GL_SHADER_STORAGE_BUFFER_BINDING,
+            ssboBindingPoint_,
+            &boundBuffer
+        );
+        if (boundBuffer != 0 && (GLuint)boundBuffer != clusteringError_)
+            ssboBindingPoint_ = findFreeSSBOBindingPoint();
     }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, ssboBindingPoint_, 
+        clusteringError_);
+    const char* ssboName = "ssbo";
+    findMaxSqrDistCol->bindShaderStorageBlock(ssboName, 
+        ssboBindingPoint_);
+    buildClustersFromPalette->bindShaderStorageBlock(ssboName, 
+        ssboBindingPoint_);
+    updatePaletteFromClusters->bindShaderStorageBlock(ssboName, 
+        ssboBindingPoint_);
 
     // Resize indexedData if necessary
     if (width_ != width || height_ != height || internalFormatChanged)
@@ -846,6 +876,10 @@ void OpenGLQuantizer::quantizeOpenGLTexture
         paletteSize_ = paletteSize;
         glActiveTexture(GL_TEXTURE0+paletteDataUnit);
         glBindTexture(GL_TEXTURE_2D, paletteData_);
+        // Zero-initialized, so that the cluster sums and counts (rows 1
+        // and 2) start from 0 even if no seeding follows, i.e., if a
+        // palette is provided
+        std::vector<uint32_t> zeros(3*paletteSize*3, 0u);
         glTexImage2D
         (
             GL_TEXTURE_2D, 
@@ -856,8 +890,9 @@ void OpenGLQuantizer::quantizeOpenGLTexture
             0, 
             GL_RED_INTEGER, 
             GL_UNSIGNED_INT, 
-            NULL
+            zeros.data()
         );
+        oldPaletteData_.clear();
 
         //
         auto PBOFlags = GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT | 
@@ -902,24 +937,25 @@ void OpenGLQuantizer::quantizeOpenGLTexture
             WriteOnlyPBOFlags
         );
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        
-        // Reset uniforms
-        findMaxSqrDistCol->setUniformInt
-        (
-            "paletteSize", 
-            paletteSize
-        );
-        setNextPaletteCol->setUniformInt
-        (
-            "paletteSize", 
-            paletteSize
-        );
-        buildClustersFromPalette->setUniformInt
-        (
-            "paletteSize", 
-            paletteSize
-        );
     }
+
+    // Set the palette size uniforms on every call, as the compute shaders
+    // are shared by all quantizers
+    findMaxSqrDistCol->setUniformInt
+    (
+        "paletteSize", 
+        paletteSize
+    );
+    setNextPaletteCol->setUniformInt
+    (
+        "paletteSize", 
+        paletteSize
+    );
+    buildClustersFromPalette->setUniformInt
+    (
+        "paletteSize", 
+        paletteSize
+    );
 
     if (paletteSizeChanged)
     {
@@ -941,8 +977,10 @@ void OpenGLQuantizer::quantizeOpenGLTexture
 
     // If provided, upload the palette to the GPU and use it instead of running
     // the KMeans
+    float uRelax = settings_.uRelax;
     if (settings_.paletteData != nullptr)
     {
+        uRelax = 0.0f; // No uRelax if palette given
         settings_.recalculatePalette = false;
         glActiveTexture(GL_TEXTURE0+paletteDataUnit);
         glBindTexture(GL_TEXTURE_2D, paletteData_);
@@ -969,16 +1007,21 @@ void OpenGLQuantizer::quantizeOpenGLTexture
             NULL
         );
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        oldPaletteData_.assign
+        (
+            settings_.paletteData,
+            settings_.paletteData+3*paletteSize
+        );
     }
 
-    if (settings_.recalculatePalette || internalFormatChanged)
+    if (settings_.recalculatePalette)
     {
         // Build initial palette
 
         // I suspect that that the largest bottleneck is this first CPU-based 
         // loop from which async OpenGL commands are issued. Is there a 
         // smarter way?
-        if (settings_.reseedPalette || internalFormatChanged)
+        if (settings_.reseedPalette)
         {
             for (unsigned int counter = 0; counter < paletteSize; counter++)
             {
@@ -1100,6 +1143,7 @@ void OpenGLQuantizer::quantizeOpenGLTexture
         float sqErr0 = 3.0f*255.0f*255.0f*mWidth*mHeight;
         auto sqErrPtr = new uint32_t;
         settings_.relTol = std::min(std::max(settings_.relTol, 0.0f), 1.0f);
+        unsigned int nIterations = 0;
         while(true)
         {
             // Cluster colors around current palette colors
@@ -1116,8 +1160,45 @@ void OpenGLQuantizer::quantizeOpenGLTexture
             );
 
             // Quantize with currently available palette on break
-            if (*sqErrPtr >= (1.0f-settings_.relTol)*sqErr0)
+            if
+            (
+                *sqErrPtr >= (1.0f-settings_.relTol)*sqErr0 ||
+                (
+                    settings_.maxIterations > 0 &&
+                    nIterations >= settings_.maxIterations
+                )
+            )
+            {
+                // Clear the cluster sums and counts (rows 1 and 2 of
+                // paletteData_) and the clustering error just accumulated,
+                // which are otherwise only cleared by
+                // updatePaletteFromClusters, so that they do not leak into
+                // the next quantization call
+                std::vector<uint32_t> zeros(3*paletteSize*2, 0u);
+                glActiveTexture(GL_TEXTURE0+paletteDataUnit);
+                glBindTexture(GL_TEXTURE_2D, paletteData_);
+                glTexSubImage2D
+                (
+                    GL_TEXTURE_2D,
+                    0,
+                    0,
+                    1,
+                    3*paletteSize,
+                    2,
+                    GL_RED_INTEGER,
+                    GL_UNSIGNED_INT,
+                    zeros.data()
+                );
+                glBufferSubData
+                (
+                    GL_SHADER_STORAGE_BUFFER,
+                    0,
+                    sizeof(uint32_t),
+                    zeros.data()
+                );
                 break;
+            }
+            ++nIterations;
             sqErr0 = *sqErrPtr;
             
             // Update palettes based on current clusters
@@ -1126,6 +1207,65 @@ void OpenGLQuantizer::quantizeOpenGLTexture
         }
         delete sqErrPtr;
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+        // Under-relax the new palette with the previous one, unless the palette
+        // has just been seeded, in which case it is only cached. The result is
+        // uploaded to paletteData_ so that it is used for the quantization
+        // and retrieved by getPalette
+        uRelax = std::min(std::max(uRelax, 0.0f), 1.0f);
+        if (uRelax > 0.0f)
+        {
+            // Read back the whole paletteData_ texture (3 rows), packed
+            std::vector<unsigned char> paletteData(3*3*paletteSize);
+            GLint packAlignment = 4;
+            glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glActiveTexture(GL_TEXTURE0+paletteDataUnit);
+            glBindTexture(GL_TEXTURE_2D, paletteData_);
+            glGetTexImage
+            (
+                GL_TEXTURE_2D,
+                0,
+                GL_RED_INTEGER,
+                GL_UNSIGNED_BYTE,
+                paletteData.data()
+            );
+            glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
+            if
+            (
+                settings_.reseedPalette ||
+                oldPaletteData_.size() != 3*paletteSize
+            )
+                oldPaletteData_.assign
+                (
+                    paletteData.begin(),
+                    paletteData.begin()+3*paletteSize
+                );
+            else
+            {
+                for (unsigned int i=0; i<3*paletteSize; i++)
+                {
+                    oldPaletteData_[i] =
+                        (1.0f-uRelax)*(float)paletteData[i]+
+                        uRelax*oldPaletteData_[i];
+                    paletteData[i] = (unsigned char)(oldPaletteData_[i]+.5f);
+                }
+                glTexSubImage2D
+                (
+                    GL_TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    3*paletteSize,
+                    1,
+                    GL_RED_INTEGER,
+                    GL_UNSIGNED_BYTE,
+                    paletteData.data()
+                );
+            }
+        }
+        else
+            oldPaletteData_.clear();
         
         cumulatedPaletteRow_ = 
             settings_.cumulatePalette ? 
@@ -1237,7 +1377,7 @@ void OpenGLQuantizer::quantizeOpenGLTexture
         outputDataUnit
     );
     quantizeInput->use();
-    quantizeInput->run(width, height, 1);
+    quantizeInput->run((width+15)/16, (height+15)/16, 1);
 
     OpenGLWaitSync();
 
@@ -1437,8 +1577,19 @@ OpenGLQuantizer::~OpenGLQuantizer()
     glDeleteTextures(1, &cumulatedPaletteData_);
     glDeleteTextures(1, &indexedData_);
     glDeleteBuffers(1, &indexedDataPBO_);
+    // Free the SSBO binding point of this quantizer (if its buffer is still
+    // bound there) before deleting the buffer, as binding a deleted buffer is
+    // a GL_INVALID_OPERATION
+    GLint boundBuffer = 0;
+    glGetIntegeri_v
+    (
+        GL_SHADER_STORAGE_BUFFER_BINDING,
+        ssboBindingPoint_,
+        &boundBuffer
+    );
+    if ((GLuint)boundBuffer == clusteringError_)
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, ssboBindingPoint_, 0);
     glDeleteBuffers(1, &clusteringError_);
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, clusteringError_);
     glDeleteTextures(1, &oldQuantizedInput_);
 }
 

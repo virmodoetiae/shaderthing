@@ -137,22 +137,75 @@ void QuantizationPostProcess::renderGui()
     ImGui::Text("Palette fidelity    ");
     ImGui::SameLine();
     ImGui::PushItemWidth(entryWidth);
-    float tol = settings_.relTol; tol*=tol; tol*=tol;
-    float fidelity = 1.0-tol;
+    // relTol = 10^(-4*fidelity), i.e., log-spaced from 1 (no KMeans
+    // iterations, the palette is never updated) to 1e-4 (about converged)
+    float fidelity =
+        settings_.relTol > 0.0f ?
+        std::log10(1.0f/settings_.relTol)/4.0f : // Not -log10, it gives -0
+        1.0f;
+    fidelity = std::min(std::max(fidelity, 0.0f), 1.0f);
     if 
     (
         ImGui::SliderFloat
         (
             "##fidelitySliderFloat",
             &fidelity,
-            0.01f,
+            0.00f,
             1.00f,
             "%.2f",
             ImGuiSliderFlags_AlwaysClamp
         )
     )
-        settings_.relTol = std::sqrt(std::sqrt(1.0f-fidelity));
+        settings_.relTol = std::pow(10.0f, -4.0f*fidelity);
     ImGui::PopItemWidth();
+
+    if (settings_.recalculatePalette)
+    {
+        ImGui::Text("Palette relaxation  ");
+        if 
+        (
+            ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && 
+            ImGui::BeginTooltip()
+        )
+        {
+            ImGui::Text(
+R"(Smooths palette changes across frames to reduce flickering. Rather than
+switching to each newly computed palette at once, the palette moves towards it
+gradually, covering about two thirds of the change within the set number of
+frames. Higher values give smoother but slower color transitions)");
+            ImGui::EndTooltip();
+        }
+        ImGui::SameLine();
+        ImGui::PushItemWidth(entryWidth);
+        // Shown as the number of frames over which the palette follows the
+        // computed one by about 63% of the way, i.e., uRelax = exp(-1/frames),
+        // with the left end of the slider (minFrames) being 'Off' (uRelax =
+        // 0)
+        const float minFrames = 1.0f;
+        float frames =
+            settings_.uRelax > 0.0f ?
+            -1.0f/std::log(std::min(settings_.uRelax, .9999f)) :
+            minFrames;
+        frames = std::max(frames, minFrames);
+        if
+        (
+            ImGui::SliderFloat
+            (
+                "##uRelaxSliderFloat",
+                &frames,
+                minFrames,
+                1000.0f,
+                frames > minFrames ? 
+                    (frames < 1.5 ? "1 frame" : "%.0f frames") : "Off",
+                ImGuiSliderFlags_AlwaysClamp |
+                ImGuiSliderFlags_Logarithmic |
+                ImGuiSliderFlags_NoRoundToFormat
+            )
+        )
+            settings_.uRelax =
+                frames > minFrames ? std::exp(-1.0f/frames) : 0.0f;
+        ImGui::PopItemWidth();
+    }
 
     if (!settings_.recalculatePalette)
         if (ImGui::Button("Refresh palette", ImVec2(-1, 0.0f)))
